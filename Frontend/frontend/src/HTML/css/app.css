@@ -1,0 +1,265 @@
+/*
+ * app.css — the logged-in app (on top of theme.css): sidebar shell, page header,
+ * cards, stat strip, Notion-style tables, buttons, form fields, modals, empty states.
+ * Page files only add what is specific to them.
+ */
+
+/* ── Shell ───────────────────────────────────────────────────────────────── */
+body.app { display: grid; grid-template-columns: 240px minmax(0, 1fr); min-height: 100vh; }
+
+.sidebar {
+    position: sticky;
+    top: 0;
+    height: 100vh;
+    overflow-y: auto;
+    background: var(--side);
+    border-right: 1px solid var(--line);
+    padding: 0.75rem 0.5rem;
+    display: flex;
+    flex-direction: column;
+    gap: 0.15rem;
+    font-size: 0.9rem;
+}
+.side-user { display: flex; align-items: center; gap: 0.6rem; padding: 0.4rem 0.6rem 0.75rem; font-weight: 600; min-width: 0; }
+.side-name { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.avatar {
+    flex: none;
+    width: 1.5rem; height: 1.5rem;
+    border-radius: 4px;
+    background: var(--ink);
+    color: var(--on-ink);
+    display: grid;
+    place-items: center;
+    font-size: 0.75rem;
+    font-weight: 600;
+}
+.side-item, .side-new {
+    display: flex;
+    align-items: center;
+    gap: 0.6rem;
+    padding: 0.45rem 0.6rem;
+    border-radius: 5px;
+    color: var(--side-ink);
+    text-decoration: none;
+    transition: background 0.12s, color 0.12s;
+}
+.side-item svg, .side-new svg { width: 1.05rem; height: 1.05rem; flex: none; fill: none; stroke: currentColor; stroke-width: 1.7; stroke-linecap: round; stroke-linejoin: round; }
+.side-item:hover, .side-new:hover { background: var(--side-hover); color: var(--ink); }
+.side-item.active, .side-new.active { background: var(--side-hover); color: var(--ink); font-weight: 500; }
+.side-item:focus-visible, .side-new:focus-visible { outline: 2px solid var(--ink); outline-offset: -2px; }
+.side-new { color: var(--ink); font-weight: 500; margin-bottom: 1rem; }
+button.side-item { background: none; border: 0; font: inherit; width: 100%; text-align: left; cursor: pointer; }
+.side-new kbd {
+    margin-left: auto;
+    font-family: var(--mono);
+    font-size: 0.7rem;
+    color: var(--faint);
+    border: 1px solid var(--line);
+    background: var(--surface);
+    border-radius: 3px;
+    padding: 0 0.3rem;
+    opacity: 0;
+    transition: opacity 0.15s;
+}
+.side-new:hover kbd, .side-new:focus-visible kbd { opacity: 1; }
+.side-nav { display: flex; flex-direction: column; gap: 0.3rem; }
+.side-foot { margin-top: auto; display: flex; flex-direction: column; gap: 0.15rem; padding-top: 1rem; }
+
+.mobile-bar, .scrim { display: none; }
+
+/* ── Page ────────────────────────────────────────────────────────────────── */
+.main { padding: 2.5rem 3rem 5rem; min-width: 0; overflow-x: clip; }   /* a hidden tooltip can never cause sideways scrolling */
+.page { max-width: 1120px; margin: 0 auto; }
+.page-head { display: flex; align-items: flex-end; justify-content: space-between; gap: 1.5rem; flex-wrap: wrap; margin-bottom: 2rem; }
+.page-head .crumb { font-family: var(--mono); font-size: 0.75rem; color: var(--faint); margin-bottom: 0.4rem; }
+.page-head h1 { font-size: 2rem; letter-spacing: -0.03em; line-height: 1.15; font-weight: 700; }
+.page-head .sub { color: var(--muted); margin-top: 0.3rem; }
+.page-actions { display: flex; gap: 0.6rem; align-items: center; flex-wrap: wrap; }
+
+/* ── Buttons ─────────────────────────────────────────────────────────────── */
+button.btn { border: 0; cursor: pointer; font: inherit; font-weight: 500; font-size: 0.9rem; }
+.btn-secondary {
+    display: inline-flex;
+    align-items: center;
+    gap: 0.4rem;
+    background: var(--surface);
+    color: var(--ink);
+    border: 1px solid var(--field);
+    border-radius: 6px;
+    padding: 0.45rem 0.85rem;
+    font: inherit;
+    font-size: 0.9rem;
+    font-weight: 500;
+    text-decoration: none;
+    cursor: pointer;
+    transition: background 0.12s, border-color 0.12s;
+}
+.btn-secondary:hover { background: var(--hover); border-color: var(--faint); }
+.btn-secondary:focus-visible, button.btn:focus-visible { outline: 2px solid var(--ink); outline-offset: 2px; }
+.btn-danger { color: var(--loss); }
+.btn-danger:hover { background: var(--danger-bg); border-color: var(--danger-line); }
+.btn-ghost {
+    background: none; border: 0; padding: 0.3rem 0.5rem; border-radius: 4px;
+    color: var(--muted); font: inherit; font-size: 0.85rem; cursor: pointer;
+    transition: background 0.12s, color 0.12s;
+}
+.btn-ghost:hover { background: var(--hover); color: var(--ink); }
+a.btn-ghost { text-decoration: none; display: inline-block; }
+.btn-ghost.danger:hover { background: var(--danger-bg); color: var(--loss); }
+button:disabled { opacity: 0.55; cursor: not-allowed; }
+
+/* ── Cards ───────────────────────────────────────────────────────────────── */
+.card { background: var(--surface); border: 1px solid var(--line); border-radius: 8px; }
+.card-head { display: flex; align-items: baseline; justify-content: space-between; gap: 1rem; padding: 1rem 1.25rem 0.75rem; }
+.card-title { font-size: 0.95rem; font-weight: 600; }
+.card-note { font-family: var(--mono); font-size: 0.75rem; color: var(--faint); }
+.card-link { font-size: 0.85rem; color: var(--muted); text-decoration: none; }
+.card-link:hover { color: var(--ink); }
+.card-body { padding: 0 1.25rem 1.25rem; }
+
+/* ── Stat strip (label with optional tooltip over a mono value) ─────────── */
+.stats { display: grid; grid-template-columns: repeat(auto-fit, minmax(150px, 1fr)); border: 1px solid var(--line); border-radius: 8px; background: var(--surface); }
+.stat { padding: 1rem 1.25rem; border-right: 1px solid var(--line); min-width: 0; }
+.stat:last-child { border-right: 0; }
+.stat:nth-last-child(-n+2) .tip { left: auto; right: 0; }   /* right-hand stats: tooltip grows leftwards */
+.stat-label { font-size: 0.8rem; color: var(--muted); }
+.stat-value { font-family: var(--mono); font-size: 1.5rem; letter-spacing: -0.02em; margin-top: 0.15rem; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.stat-sub { font-size: 0.78rem; color: var(--faint); margin-top: 0.1rem; }
+
+/* ── Notion database table ──────────────────────────────────────────────── */
+.table-wrap { overflow-x: auto; position: relative; }   /* keeps absolutely positioned bits inside the scroller */
+.db { width: 100%; border-collapse: collapse; font-size: 0.875rem; white-space: nowrap; }
+.db th { text-align: left; font-weight: 400; color: var(--muted); font-size: 0.8rem; padding: 0.5rem 0.75rem; border-top: 1px solid var(--line); border-bottom: 1px solid var(--line); }
+.db td { padding: 0.55rem 0.75rem; border-bottom: 1px solid var(--line); }
+.db th:first-child, .db td:first-child { padding-left: 1.25rem; }
+.db th:last-child, .db td:last-child { padding-right: 1.25rem; }
+.db tbody tr { transition: background 0.1s; }
+.db tbody tr:hover { background: var(--row); }
+.db tbody tr:last-child td { border-bottom: 0; }
+.db .num, .db th.num { text-align: right; }
+.db th.num { font-family: var(--sans); }
+.db .sym { font-weight: 500; }
+.db .muted { color: var(--muted); }
+.side { color: var(--muted); white-space: nowrap; }
+.side i { font-style: normal; font-family: var(--mono); font-size: 0.8em; margin-right: 0.3rem; color: var(--faint); }
+
+/* ── Form fields ─────────────────────────────────────────────────────────── */
+.form-grid { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 1rem 1.25rem; }
+.form-grid .full { grid-column: 1 / -1; }
+.f-label { display: block; font-size: 0.8rem; font-weight: 500; color: var(--ink); margin-bottom: 0.3rem; }
+.f-help { font-size: 0.78rem; color: var(--faint); margin-top: 0.25rem; }
+.input, .app input[type="text"], .app input[type="email"], .app input[type="password"], .app input[type="number"],
+.app input[type="date"], .app input[type="time"], .app input[type="datetime-local"], .app select, .app textarea {
+    width: 100%;
+    font: inherit;
+    font-size: 0.9rem;
+    color: var(--ink);
+    background: var(--surface);
+    border: 1px solid var(--field);
+    border-radius: 6px;
+    padding: 0.5rem 0.65rem;
+    transition: border-color 0.15s, box-shadow 0.15s;
+}
+.app textarea { resize: vertical; min-height: 5.5rem; line-height: 1.5; }
+.app input::placeholder, .app textarea::placeholder { color: var(--faint); }
+.app input:hover, .app select:hover, .app textarea:hover { border-color: var(--faint); }
+.app input:focus, .app select:focus, .app textarea:focus { outline: none; border-color: var(--ink); box-shadow: 0 0 0 3px rgba(55, 53, 47, 0.1); }
+.app input[type="checkbox"], .app input[type="radio"] { width: auto; accent-color: var(--ink); }
+.app select { appearance: none; padding-right: 2rem; background: var(--surface) url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 12 12'%3E%3Cpath d='M3 4.5l3 3 3-3' fill='none' stroke='%239b9a97' stroke-width='1.5' stroke-linecap='round'/%3E%3C/svg%3E") right 0.6rem center / 0.75rem no-repeat; }
+
+/* ── Segmented filter (All time / Week / Month …) ───────────────────────── */
+.segmented { display: inline-flex; background: var(--sunken); border-radius: 6px; padding: 2px; gap: 2px; }
+.segmented button {
+    font: inherit; font-size: 0.82rem; color: var(--muted);
+    background: none; border: 0; border-radius: 4px; padding: 0.3rem 0.7rem; cursor: pointer;
+    transition: background 0.12s, color 0.12s, box-shadow 0.12s;
+}
+.segmented button:hover { color: var(--ink); }
+.segmented button.active { background: var(--surface); color: var(--ink); box-shadow: 0 1px 2px rgba(15, 15, 15, 0.1); }
+.segmented button:focus-visible { outline: 2px solid var(--ink); outline-offset: 1px; }
+
+/* ── Modal ───────────────────────────────────────────────────────────────── */
+.modal-scrim {
+    position: fixed; inset: 0; z-index: 50;
+    background: rgba(15, 15, 15, 0.35);
+    display: none; align-items: flex-start; justify-content: center;
+    padding: 8vh 1rem 2rem; overflow-y: auto;
+}
+.modal-scrim.open { display: flex; animation: fade 0.15s ease; }
+.modal {
+    width: 100%; max-width: 560px;
+    background: var(--surface); border-radius: 10px;
+    box-shadow: 0 16px 48px rgba(15, 15, 15, 0.2);
+    padding: 1.5rem 1.5rem 1.25rem;
+    animation: rise 0.18s ease;
+}
+.modal h2 { font-size: 1.25rem; letter-spacing: -0.02em; margin-bottom: 1rem; }
+.modal-actions { display: flex; justify-content: flex-end; gap: 0.6rem; margin-top: 1.5rem; }
+@keyframes fade { from { opacity: 0; } }
+@keyframes rise { from { opacity: 0; transform: translateY(8px); } }
+
+/* ── Misc ────────────────────────────────────────────────────────────────── */
+.sr-only { position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0); white-space: nowrap; }
+.empty { text-align: center; padding: 2.5rem 1.5rem; color: var(--muted); font-size: 0.9rem; }
+.empty strong { display: block; color: var(--ink); font-size: 1rem; margin-bottom: 0.25rem; }
+.loading-line { padding: 1.25rem; color: var(--faint); font-size: 0.875rem; }
+.progress { height: 6px; background: var(--sunken); border-radius: 3px; overflow: hidden; }
+.progress > i { display: block; height: 100%; background: var(--ink); border-radius: 3px; transition: width 0.4s ease; }
+.progress.win > i { background: #6aa77f; }
+.toast {
+    position: fixed; bottom: 1.5rem; left: 50%; z-index: 60;
+    transform: translate(-50%, 1rem); opacity: 0;
+    background: var(--pop); color: #f7f6f3; font-size: 0.875rem;
+    padding: 0.6rem 1rem; border-radius: 6px; box-shadow: 0 8px 24px rgba(15, 15, 15, 0.2);
+    transition: opacity 0.2s, transform 0.2s; pointer-events: none;
+}
+.toast.show { opacity: 1; transform: translate(-50%, 0); }
+.callout[hidden] { display: none; }
+.callout { display: flex; gap: 0.6rem; padding: 0.75rem 0.9rem; border-radius: 6px; background: var(--hover); font-size: 0.875rem; }
+.callout.error { background: var(--danger-bg); color: var(--loss); }
+.callout.success { background: var(--success-bg); color: var(--win); }
+
+/* Floating peek (TN.peek in ui.js): one fixed element, never clipped by scrolling tables */
+.peek {
+    position: fixed; z-index: 45; max-width: 300px;
+    background: var(--pop); color: #f7f6f3; border-radius: 6px; padding: 0.6rem 0.75rem;
+    font-size: 0.8rem; line-height: 1.5; box-shadow: 0 8px 24px rgba(15, 15, 15, 0.2);
+    pointer-events: none; opacity: 0; transform: translateY(4px); transition: opacity 0.12s, transform 0.12s;
+}
+.peek.show { opacity: 1; transform: none; }
+.peek .h { font-weight: 600; margin-bottom: 0.2rem; }
+.peek .k { color: #a5a49f; }
+.peek .m { font-family: var(--mono); }
+.peek .tw { color: #8fd1a6; } .peek .tl { color: #f2a596; }
+.peek p + p { margin-top: 0.35rem; }
+
+/* ── Small screens: sidebar becomes a drawer ────────────────────────────── */
+@media (max-width: 860px) {
+    body.app { display: block; }
+    .mobile-bar {
+        display: flex; align-items: center; gap: 0.75rem;
+        position: sticky; top: 0; z-index: 30;
+        height: 52px; padding: 0 1rem;
+        background: color-mix(in srgb, var(--bg) 95%, transparent); border-bottom: 1px solid var(--line);
+    }
+    .menu-btn { background: none; border: 0; padding: 0.35rem; border-radius: 5px; cursor: pointer; color: var(--ink); display: grid; }
+    .menu-btn:hover { background: var(--hover); }
+    .menu-btn svg { width: 1.25rem; height: 1.25rem; fill: none; stroke: currentColor; stroke-width: 1.8; stroke-linecap: round; }
+    .sidebar {
+        position: fixed; left: 0; top: 0; z-index: 40; width: 260px;
+        transform: translateX(-100%); transition: transform 0.2s ease;
+    }
+    body.drawer-open .sidebar { transform: none; box-shadow: 0 0 32px rgba(15, 15, 15, 0.15); }
+    body.drawer-open .scrim { display: block; position: fixed; inset: 0; z-index: 35; background: rgba(15, 15, 15, 0.3); }
+    .main { padding: 1.5rem 1rem 4rem; }
+    .page-head h1 { font-size: 1.6rem; }
+    .stat { border-right: 0; border-bottom: 1px solid var(--line); }
+    .form-grid { grid-template-columns: minmax(0, 1fr); }
+}
+@media (prefers-reduced-motion: reduce) { .sidebar { transition: none; } }
+
+/* Dark mode tweaks that a token can't express */
+:root[data-theme="dark"] .segmented button.active { background: #3a3a3a; }
+:root[data-theme="dark"] .tip, :root[data-theme="dark"] .peek, :root[data-theme="dark"] .toast { box-shadow: 0 0 0 1px #4a4a4a, 0 8px 24px rgba(0, 0, 0, 0.5); }
+:root[data-theme="dark"] .card, :root[data-theme="dark"] .modal { box-shadow: none; }
+:root[data-theme="dark"] .modal { border: 1px solid var(--line); }

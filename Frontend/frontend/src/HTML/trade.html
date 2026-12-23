@@ -1,0 +1,188 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <link rel="icon" href="/favicon.svg" type="image/svg+xml">
+    <title>Trade - Trade Notion</title>
+
+    <!--
+        trade.html — served at GET /trade/:id: one trade as an editable Notion-style page,
+        with older/newer navigation and a side panel putting the trade in context.
+        Logic: /js/trade.js. Styles: /css/sheet.css (shared with new-trade.html).
+    -->
+
+    <link rel="preconnect" href="https://fonts.googleapis.com">
+    <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+    <link href="https://fonts.googleapis.com/css2?family=DM+Mono:wght@400;500&family=DM+Sans:opsz,wght@9..40,400;9..40,500;9..40,600;9..40,700&display=swap" rel="stylesheet">
+    <script src="/js/theme-init.js"></script>
+    <link rel="stylesheet" href="/css/theme.css">
+    <link rel="stylesheet" href="/css/app.css">
+    <link rel="stylesheet" href="/css/sheet.css">
+    <style>
+        .top { display: flex; justify-content: space-between; align-items: center; gap: 1rem; margin-bottom: 1.25rem; }
+        .top .crumb { margin: 0; font-family: var(--mono); font-size: 0.75rem; color: var(--faint); }
+        .pager { display: flex; gap: 0.25rem; align-items: center; }
+        .pager .btn-secondary { padding: 0.35rem 0.65rem; font-size: 0.85rem; }
+        .pager .btn-secondary[aria-disabled="true"] { opacity: 0.4; pointer-events: none; }
+        .pager kbd { font-family: var(--mono); font-size: 0.7rem; color: var(--faint); margin-left: 0.35rem; }
+
+        .headline { display: flex; justify-content: space-between; align-items: flex-end; gap: 1rem; flex-wrap: wrap; }
+        .headline .big-pl { font-family: var(--mono); font-size: 2rem; letter-spacing: -0.03em; }
+        .headline-tags { display: flex; gap: 0.35rem; flex-wrap: wrap; align-items: center; margin: 0.4rem 0 1.5rem; font-size: 0.85rem; color: var(--faint); }
+
+        /* Unsaved-changes bar */
+        .savebar {
+            position: sticky; bottom: 1rem; z-index: 20; margin-top: 2rem;
+            display: flex; align-items: center; gap: 0.6rem; justify-content: flex-end;
+            background: var(--pop); color: #f7f6f3; border-radius: 8px; padding: 0.55rem 0.6rem 0.55rem 1rem;
+            box-shadow: 0 8px 24px rgba(15, 15, 15, 0.2);
+        }
+        .savebar[hidden] { display: none; }
+        .savebar span { margin-right: auto; font-size: 0.88rem; }
+        .savebar kbd { font-family: var(--mono); font-size: 0.72rem; color: #a5a49f; }
+        .savebar .btn-secondary { background: transparent; color: #f7f6f3; border-color: #5a5955; }
+        .savebar .btn-secondary:hover { background: #3d3c39; }
+        .savebar .btn { background: #f7f6f3; color: #37352f; }
+
+        .ctx-v a { color: inherit; }
+        .ctx-list { display: grid; gap: 0.2rem; margin-top: 0.3rem; }
+        .ctx-list a { display: flex; justify-content: space-between; gap: 0.5rem; text-decoration: none; padding: 0.15rem 0.35rem; margin: 0 -0.35rem; border-radius: 4px; }
+        .ctx-list a:hover { background: var(--hover); }
+        .ctx-list .num { white-space: nowrap; }
+        .danger-line { margin-top: 2.5rem; padding-top: 1rem; border-top: 1px solid var(--line); display: flex; justify-content: space-between; align-items: center; gap: 1rem; font-size: 0.8rem; color: var(--faint); }
+        #loadState { padding: 3rem 0; }
+    </style>
+</head>
+<body class="app">
+
+    <aside class="sidebar" id="sidebar" data-page="trades"></aside>
+
+    <main class="main">
+        <div class="page">
+            <div class="top">
+                <div class="crumb"><a href="/trades">Journal</a> / <span id="crumbSym">Trade</span></div>
+                <nav class="pager" aria-label="Other trades">
+                    <a class="btn-secondary" id="olderBtn" href="#" aria-disabled="true">← Older<kbd>J</kbd></a>
+                    <a class="btn-secondary" id="newerBtn" href="#" aria-disabled="true">Newer →<kbd>K</kbd></a>
+                </nav>
+            </div>
+
+            <div id="loadState" class="empty">Loading trade…</div>
+
+            <form id="tradeForm" class="sheet" novalidate hidden>
+                <div>
+                    <div class="headline">
+                        <input type="text" id="symbol" class="title-input" aria-label="Symbol" autocomplete="off">
+                        <span class="big-pl" id="bigPL"></span>
+                    </div>
+                    <div class="headline-tags" id="headTags"></div>
+
+                    <div class="props">
+                        <div class="prop"><label class="prop-k" for="date"><i>◷</i>Date</label>
+                            <div class="inline"><input type="date" id="date"><span class="prop-aside" id="dayHint"></span></div></div>
+                        <div class="prop"><label class="prop-k" for="direction"><i>↕</i>Side</label>
+                            <select id="direction"><option value="long">Long</option><option value="short">Short</option></select></div>
+                        <div class="prop"><label class="prop-k" for="model"><i>◇</i>Setup</label>
+                            <input type="text" id="model" placeholder="Empty" list="setupList"><datalist id="setupList"></datalist></div>
+                        <div class="prop"><label class="prop-k" for="shares"><i>#</i>Size</label>
+                            <input type="number" id="shares" placeholder="Empty" min="0"></div>
+                        <div class="prop"><label class="prop-k" for="profitLoss"><i>±</i>P&amp;L</label>
+                            <input type="number" id="profitLoss" class="pl-input" step="0.01"></div>
+                        <div class="prop"><label class="prop-k" for="result"><i>✓</i>Result</label>
+                            <select id="result"><option value="win">Win</option><option value="loss">Loss</option><option value="breakeven">Breakeven</option></select></div>
+                        <div class="prop"><label class="prop-k" for="session"><i>◔</i>Session</label>
+                            <select id="session">
+                                <option value="">Empty</option>
+                                <option value="pre-market">Pre-market</option><option value="morning">Morning</option><option value="midday">Midday</option>
+                                <option value="afternoon">Afternoon</option><option value="power-hour">Power hour</option><option value="after-hours">After hours</option>
+                            </select></div>
+                    </div>
+
+                    <section class="sec">
+                        <h2 class="sec-h">Plan <small>optional · prices are for reference, P&amp;L stays what you type</small></h2>
+                        <div class="props">
+                            <div class="prop"><label class="prop-k" for="marketCondition"><i>≈</i>Market</label>
+                                <select id="marketCondition"><option value="">Empty</option><option value="trending">Trending</option><option value="ranging">Ranging</option><option value="volatile">Volatile</option><option value="calm">Calm</option></select></div>
+                            <div class="prop"><label class="prop-k" for="entryPrice"><i>→</i>Entry → exit</label>
+                                <div class="inline pair"><input type="number" id="entryPrice" step="any" placeholder="Entry" aria-label="Entry price"><span class="pair-sep" aria-hidden="true">→</span><input type="number" id="exitPrice" step="any" placeholder="Exit" aria-label="Exit price"><span class="prop-aside" id="rMultiple"></span></div></div>
+                            <div class="prop"><label class="prop-k" for="stopLoss"><i>⊘</i>Stop · target</label>
+                                <div class="inline pair"><input type="number" id="stopLoss" step="any" placeholder="Stop loss" aria-label="Stop loss"><span class="pair-sep" aria-hidden="true">·</span><input type="number" id="takeProfit" step="any" placeholder="Take profit" aria-label="Take profit"></div></div>
+                            <div class="prop"><label class="prop-k" for="riskReward"><i>÷</i>Planned R:R</label>
+                                <div class="inline"><input type="text" id="riskReward" placeholder="Empty"><span class="prop-aside" id="rrHint"></span></div></div>
+                        </div>
+                    </section>
+
+                    <section class="sec">
+                        <h2 class="sec-h">Mind</h2>
+                        <div class="props">
+                            <div class="prop"><label class="prop-k" for="confidenceLevel"><i>◎</i>Confidence</label>
+                                <div class="range"><input type="range" id="confidenceLevel" min="1" max="10" value="5"><output id="confidenceValue" for="confidenceLevel">—</output>
+                                <button type="button" class="btn-ghost" id="clearConf" data-click="clearConfidence">Clear</button></div></div>
+                            <div class="prop"><label class="prop-k" for="emotionBefore"><i>←</i>Before</label>
+                                <select id="emotionBefore">
+                                    <option value="">Empty</option>
+                                    <option value="confident">Confident</option><option value="calm">Calm</option><option value="disciplined">Disciplined</option>
+                                    <option value="neutral">Neutral</option><option value="excited">Excited</option><option value="anxious">Anxious</option>
+                                    <option value="fearful">Fearful</option><option value="greedy">Greedy</option><option value="impulsive">Impulsive</option>
+                                </select></div>
+                            <div class="prop"><label class="prop-k" for="emotionAfter"><i>→</i>After</label>
+                                <select id="emotionAfter">
+                                    <option value="">Empty</option>
+                                    <option value="satisfied">Satisfied</option><option value="proud">Proud</option><option value="relieved">Relieved</option>
+                                    <option value="neutral">Neutral</option><option value="disappointed">Disappointed</option><option value="frustrated">Frustrated</option>
+                                    <option value="regretful">Regretful</option><option value="angry">Angry</option>
+                                </select></div>
+                        </div>
+                    </section>
+
+                    <section class="sec">
+                        <h2 class="sec-h">Review</h2>
+                        <div class="props">
+                            <div class="prop" style="align-items:start;"><label class="prop-k" for="mistakeTagInput" style="padding-top:0.6rem;"><i>!</i>Mistakes</label>
+                                <div class="tag-col">
+                                    <input type="text" id="mistakeTagInput" placeholder="Type a mistake, press Enter">
+                                    <div class="chips" id="mistakeTagsList"></div>
+                                </div></div>
+                            <div class="prop" style="align-items:start;"><span class="prop-k" style="padding-top:0.45rem;"><i>§</i>Rules broken</span>
+                                <div><div class="rules-list" id="rulesList" role="group" aria-label="Rules this trade broke"></div><div class="rules-hint" id="rulesHint"></div></div></div>
+                        </div>
+                        <div class="block" style="margin-top:1rem;"><label class="f-label" for="whatWentRight">What went right</label><textarea id="whatWentRight" placeholder="Empty"></textarea></div>
+                        <div class="block"><label class="f-label" for="whatWentWrong">What went wrong</label><textarea id="whatWentWrong" placeholder="Empty"></textarea></div>
+                    </section>
+
+                    <section class="sec">
+                        <h2 class="sec-h">Charts <small>up to 6 · pick, drop or paste a screenshot</small></h2>
+                        <div class="shots" id="shots"></div>
+                    </section>
+
+                    <div class="savebar" id="savebar" hidden role="region" aria-label="Unsaved changes">
+                        <span>Unsaved changes <kbd>Ctrl S</kbd></span>
+                        <button type="button" class="btn-secondary" data-click="discardChanges">Discard</button>
+                        <button type="submit" class="btn" id="saveBtn">Save</button>
+                    </div>
+                    <div class="callout error" id="saveMsg" role="alert" hidden style="margin-top:1rem"></div>
+
+                    <div class="danger-line"><span id="metaLine"></span><button type="button" class="btn-ghost danger" data-click="deleteTrade">Delete trade</button></div>
+                </div>
+
+                <aside class="card context" aria-label="This trade in context">
+                    <div class="card-head"><h2 class="card-title">In context</h2><span class="card-note" id="ctxNth"></span></div>
+                    <div class="ctx-row"><div class="ctx-k">Account after this trade</div><div class="ctx-v" id="ctxRunning"></div></div>
+                    <div class="ctx-row"><div class="ctx-k" id="ctxDayK">Same day</div><div class="ctx-v" id="ctxDay"></div></div>
+                    <div class="ctx-row"><div class="ctx-k">Symbol</div><div class="ctx-v" id="ctxSymbol"></div></div>
+                    <div class="ctx-row"><div class="ctx-k">Setup</div><div class="ctx-v" id="ctxSetup"></div></div>
+                    <div class="ctx-row"><div class="ctx-k">Emotion before</div><div class="ctx-v" id="ctxEmotion"></div></div>
+                    <div class="ctx-row"><div class="ctx-k">Mistakes, across the journal</div><div class="ctx-v" id="ctxMistakes"></div></div>
+                </aside>
+            </form>
+        </div>
+    </main>
+
+    <script src="/js/actions.js"></script>
+    <script src="/js/shell.js"></script>
+    <script src="/js/ui.js"></script>
+    <script src="/js/charts.js"></script>
+    <script src="/js/trade.js"></script>
+</body>
+</html>

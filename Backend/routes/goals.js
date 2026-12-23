@@ -15,15 +15,66 @@
  *
  * All queries filter by { user: req.user._id } so users can only access
  * their own goals.
+ *
+ * Goals with autoTrack (profit, winRate, consistency) are recalculated from the
+ * user's trades whenever goals are read, so the dashboard and Goals page always
+ * agree with the journal. See syncGoals() below.
  */
 
 const express     = require('express');
 const router      = express.Router();
 const Goal        = require('../models/Goal');
+const Trade       = require('../models/Trade');
 const { protect } = require('../middleware/auth');
 
 // Require a valid JWT for every route in this file
 router.use(protect);
+
+// Fields a client may set; anything else in the body (user, milestones, _id…) is ignored
+const EDITABLE = ['title', 'description', 'type', 'targetValue', 'currentValue', 'unit', 'targetDate', 'startDate', 'status', 'autoTrack'];
+const pickEditable = (body) => Object.fromEntries(EDITABLE.filter((k) => body[k] !== undefined).map((k) => [k, body[k]]));
+
+// ── Journal tracking ───────────────────────────────────────────────────────────
+const AUTO_TYPES = ['profit', 'winRate', 'consistency'];
+const utcDay = (d) => { const x = new Date(d); return new Date(Date.UTC(x.getUTCFullYear(), x.getUTCMonth(), x.getUTCDate())); };
+
+/**
+ * A goal's value from a list of trades, or null when it can't be measured yet.
+ *   profit      — net P&L
+ *   winRate     — % of trades won (needs at least one trade)
+ *   consistency — days whose trades summed to more than zero
+ */
+function goalValue(type, trades) {
+  if (type === 'profit') return Math.round(trades.reduce((s, t) => s + t.profitLoss, 0) * 100) / 100;
+  if (type === 'winRate') {
+    if (!trades.length) return null;
+    return Math.round((trades.filter((t) => t.result === 'win').length / trades.length) * 1000) / 10;
+  }
+  if (type === 'consistency') {
+    const days = {};
+    trades.forEach((t) => { const k = t.date.toISOString().slice(0, 10); days[k] = (days[k] || 0) + t.profitLoss; });
+    return Object.values(days).filter((v) => v > 0).length;
+  }
+  return null;
+}
+
+// Bring every active autoTrack goal up to date with the journal; saves only what changed
+async function syncGoals(userId, goals) {
+  const auto = goals.filter((g) => g.autoTrack && g.status === 'active' && AUTO_TYPES.includes(g.type));
+  if (!auto.length) return;
+  const from = new Date(Math.min(...auto.map((g) => utcDay(g.startDate || g.createdAt).getTime())));
+  const trades = await Trade.find({ user: userId, date: { $gte: from } }, 'date profitLoss result').lean();
+  for (const g of auto) {
+    const start = utcDay(g.startDate || g.createdAt);
+    const end = g.targetDate ? utcDay(g.targetDate).getTime() + 864e5 : Infinity;   // the whole target day counts
+    const value = goalValue(g.type, trades.filter((t) => t.date >= start && t.date.getTime() < end));
+    if (value == null || value === g.currentValue) continue;
+    g.currentValue = value;
+    g.milestones.push({ value, date: Date.now(), note: 'From journal' });
+    if (value >= g.targetValue) { g.status = 'completed'; g.completedDate = Date.now(); }
+    await g.save();
+  }
+}
 
 // ── GET /api/goals ─────────────────────────────────────────────────────────────
 /**
@@ -37,6 +88,7 @@ router.get('/', async (req, res) => {
   try {
     // createdAt: -1 → descending order (newest first)
     const goals = await Goal.find({ user: req.user._id }).sort({ createdAt: -1 });
+    await syncGoals(req.user._id, goals);
 
     res.json({ success: true, count: goals.length, goals });
   } catch (error) {
@@ -66,6 +118,7 @@ router.get('/:id', async (req, res) => {
       return res.status(404).json({ message: 'Goal not found' });
     }
 
+    await syncGoals(req.user._id, [goal]);
     res.json({ success: true, goal });
   } catch (error) {
     console.error('Error fetching goal:', error);
@@ -90,16 +143,17 @@ router.post('/', async (req, res) => {
   try {
     // Spread the request body and override the user field with the authenticated user's ID
     const goalData = {
-      ...req.body,
+      ...pickEditable(req.body),
       user: req.user._id  // Always use the ID from the verified JWT, never trust the client
     };
 
     const goal = await Goal.create(goalData);
+    await syncGoals(req.user._id, [goal]);   // an autoTrack goal starts at its real value
 
     res.status(201).json({ success: true, goal });
   } catch (error) {
     console.error('Error creating goal:', error);
-    res.status(500).json({ message: 'Error creating goal', error: error.message });
+    res.status(error.name === 'ValidationError' ? 400 : 500).json({ message: 'Error creating goal', error: error.message });
   }
 });
 
@@ -131,14 +185,15 @@ router.put('/:id', async (req, res) => {
     // Step 2: Apply the update — { new: true } returns the updated document
     goal = await Goal.findByIdAndUpdate(
       req.params.id,
-      req.body,
+      pickEditable(req.body),
       { new: true, runValidators: true }
     );
+    await syncGoals(req.user._id, [goal]);
 
     res.json({ success: true, goal });
   } catch (error) {
     console.error('Error updating goal:', error);
-    res.status(500).json({ message: 'Error updating goal', error: error.message });
+    res.status(error.name === 'ValidationError' ? 400 : 500).json({ message: 'Error updating goal', error: error.message });
   }
 });
 

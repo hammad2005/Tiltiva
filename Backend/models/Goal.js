@@ -100,6 +100,16 @@ const goalSchema = new mongoose.Schema({
     type: Date
   },
 
+  // ── Journal tracking ──────────────────────────────────────────────────────────
+
+  // When true (profit, winRate and consistency goals only), currentValue is worked
+  // out from the user's trades since startDate every time goals are loaded,
+  // instead of being typed in. See syncGoals() in routes/goals.js.
+  autoTrack: {
+    type: Boolean,
+    default: false
+  },
+
   // ── Status ────────────────────────────────────────────────────────────────────
 
   // Lifecycle state of the goal.

@@ -64,6 +64,11 @@ exports.protect = async (req, res, next) => {
         return res.status(401).json({ message: 'User not found' });
       }
 
+      // Password changed or reset since this token was issued: that session is over
+      if ((decoded.v || 0) !== (req.user.tokenVersion || 0)) {
+        return res.status(401).json({ message: 'Your password was changed. Please log in again.' });
+      }
+
       // Authentication passed — let the route handler run.
       next();
     } catch (error) {

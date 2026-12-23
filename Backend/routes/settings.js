@@ -1,203 +1,136 @@
 /**
- * routes/settings.js — User customisation settings API endpoints
+ * routes/settings.js — the user's playbook: setups, mistake tags and personal rules
  *
- * All routes are mounted under /api/settings in server.js.
- * Every route is protected — router.use(protect) enforces a valid JWT.
- *
- * A UserSettings document is created automatically the first time GET /api/settings
- * is called for a user who doesn't have one yet (upsert-on-read pattern).
+ * All routes are mounted under /api/settings and protected by JWT.
  *
  * Routes:
- *   GET    /api/settings                    — Fetch (or create) the user's settings
- *   POST   /api/settings/models             — Add a custom trading strategy name
- *   DELETE /api/settings/models/:model      — Remove a custom strategy by name
- *   POST   /api/settings/mistake-tags       — Add a custom mistake tag label
- *   POST   /api/settings/custom-fields      — Replace the entire custom fields array
+ *   GET    /api/settings                       — The user's lists (created empty on first visit)
+ *   POST   /api/settings/models                — Add a setup (kept for the New trade form)
+ *   POST   /api/settings/items                 — Add a name to a list            { kind, name }
+ *   PUT    /api/settings/items                 — Rename / merge, across trades   { kind, from, to }
+ *   DELETE /api/settings/items?kind=&name=     — Remove from the list and from every trade
+ *
+ * kind is one of:
+ *   setup   → UserSettings.customModels       ↔ Trade.model        (one per trade)
+ *   mistake → UserSettings.customMistakeTags  ↔ Trade.mistakeTag   (array)
+ *   rule    → UserSettings.rules              ↔ Trade.brokenRules  (array)
+ *
+ * Renaming to a name that already exists merges the two: every trade ends up with
+ * the surviving name once, so a typo like "ORB breakuot" can be folded into "ORB breakout".
  */
 
-const express        = require('express');
-const router         = express.Router();
-const UserSettings   = require('../models/UserSettings');
-const { protect }    = require('../middleware/auth');
+const express      = require('express');
+const router       = express.Router();
+const UserSettings = require('../models/UserSettings');
+const Trade        = require('../models/Trade');
+const { protect }  = require('../middleware/auth');
 
-// Require a valid JWT for every route in this file
 router.use(protect);
 
+const KINDS = {
+  setup:   { list: 'customModels',      field: 'model',       array: false },
+  mistake: { list: 'customMistakeTags', field: 'mistakeTag',  array: true },
+  rule:    { list: 'rules',             field: 'brokenRules', array: true },
+};
+const MAX_NAME = 80;
+
+// A trimmed name of 1–80 characters, or null
+function cleanName(v) {
+  if (typeof v !== 'string') return null;
+  const s = v.trim();
+  return s && s.length <= MAX_NAME ? s : null;
+}
+
+async function settingsFor(userId) {
+  return (await UserSettings.findOne({ user: userId }))
+    || UserSettings.create({ user: userId, customModels: [], customMistakeTags: [], rules: [] });
+}
+
 // ── GET /api/settings ──────────────────────────────────────────────────────────
-/**
- * Return the settings document for the logged-in user.
- *
- * If no document exists yet (new user, or first time opening Settings), one is
- * created with empty arrays for customModels and customMistakeTags.  This avoids
- * a 404 on first visit and means every other route can assume the document exists.
- *
- * Response: 200 { success, settings }
- */
 router.get('/', async (req, res) => {
   try {
-    // Try to find an existing settings document for this user
-    let settings = await UserSettings.findOne({ user: req.user._id });
-
-    // If none exists, create a fresh one with default empty lists
-    if (!settings) {
-      settings = await UserSettings.create({
-        user:             req.user._id,
-        customModels:     [],
-        customMistakeTags: []
-      });
-    }
-
-    res.json({ success: true, settings });
+    res.json({ success: true, settings: await settingsFor(req.user._id) });
   } catch (error) {
-    res.status(500).json({ message: 'Error fetching settings', error: error.message });
+    res.status(500).json({ message: 'Error fetching settings' });
   }
 });
 
-// ── POST /api/settings/models ──────────────────────────────────────────────────
-/**
- * Add a custom trading strategy (model) name to the user's settings.
- *
- * The new name is appended to the customModels array only if it isn't already
- * present — duplicate entries are silently ignored.
- *
- * If no settings document exists yet, one is created with this model as the
- * first entry (same upsert-on-write pattern as the GET route).
- *
- * The custom model immediately becomes available in the Strategy dropdown
- * on the New Trade form (new-trade.html loads /api/settings on page load).
- *
- * Request body: { model: string }
- * Response: 200 { success, settings }
- * Errors:   400 if model name is missing
- */
+// ── POST /api/settings/items ───────────────────────────────────────────────────
+async function addItem(userId, kind, rawName) {
+  const k = KINDS[kind], name = cleanName(rawName);
+  if (!k || !name) return null;
+  const settings = await settingsFor(userId);
+  if (!settings[k.list].includes(name)) {
+    settings[k.list].push(name);
+    await settings.save();
+  }
+  return settings;
+}
+
+router.post('/items', async (req, res) => {
+  try {
+    const settings = await addItem(req.user._id, req.body.kind, req.body.name);
+    if (!settings) return res.status(400).json({ message: `kind must be setup, mistake or rule, and name 1–${MAX_NAME} characters` });
+    res.json({ success: true, settings });
+  } catch (error) {
+    res.status(500).json({ message: 'Error adding item' });
+  }
+});
+
+// Kept for the New trade form's "add a new setup" button
 router.post('/models', async (req, res) => {
   try {
-    const { model } = req.body;
+    const settings = await addItem(req.user._id, 'setup', req.body.model);
+    if (!settings) return res.status(400).json({ message: `Setup name must be 1–${MAX_NAME} characters` });
+    res.json({ success: true, settings });
+  } catch (error) {
+    res.status(500).json({ message: 'Error adding setup' });
+  }
+});
 
-    // Require a non-empty model name
-    if (!model) {
-      return res.status(400).json({ message: 'Model name required' });
-    }
+// ── PUT /api/settings/items — rename or merge ──────────────────────────────────
+router.put('/items', async (req, res) => {
+  try {
+    const k = KINDS[req.body.kind], from = cleanName(req.body.from), to = cleanName(req.body.to);
+    if (!k || !from || !to) return res.status(400).json({ message: `kind must be setup, mistake or rule, and both names 1–${MAX_NAME} characters` });
+    const user = req.user._id;
+    let changed = 0;
 
-    let settings = await UserSettings.findOne({ user: req.user._id });
-
-    if (!settings) {
-      // First time — create the document with this model as the only entry
-      settings = await UserSettings.create({ user: req.user._id, customModels: [model] });
-    } else {
-      // Only push if the model isn't already in the list (prevents duplicates)
-      if (!settings.customModels.includes(model)) {
-        settings.customModels.push(model);
-        await settings.save();
+    if (from !== to) {
+      if (k.array) {
+        // Trades that already carry the new name just lose the old one (no duplicates)...
+        await Trade.updateMany({ user, [k.field]: { $all: [from, to] } }, { $pull: { [k.field]: from } });
+        // ...the rest get the old name swapped in place
+        changed = (await Trade.updateMany({ user, [k.field]: from }, { $set: { [`${k.field}.$`]: to } })).modifiedCount;
+      } else {
+        changed = (await Trade.updateMany({ user, [k.field]: from }, { $set: { [k.field]: to } })).modifiedCount;
       }
     }
 
-    res.json({ success: true, settings });
+    const settings = await settingsFor(user);
+    settings[k.list] = [...new Set(settings[k.list].map((n) => (n === from ? to : n)).concat(to))];
+    await settings.save();
+    res.json({ success: true, settings, trades: changed });
   } catch (error) {
-    res.status(500).json({ message: 'Error adding model', error: error.message });
+    res.status(500).json({ message: 'Error renaming item' });
   }
 });
 
-// ── DELETE /api/settings/models/:model ────────────────────────────────────────
-/**
- * Remove a custom strategy name from the user's settings.
- *
- * The model name is passed as a URL parameter.  Array.filter() removes every
- * entry that matches, then the document is saved.
- *
- * If the settings document doesn't exist, the route succeeds silently
- * (nothing to remove means the desired end state is already achieved).
- *
- * Response: 200 { success, settings }
- */
-router.delete('/models/:model', async (req, res) => {
+// ── DELETE /api/settings/items?kind=&name= ─────────────────────────────────────
+router.delete('/items', async (req, res) => {
   try {
-    const settings = await UserSettings.findOne({ user: req.user._id });
+    const k = KINDS[req.query.kind], name = cleanName(req.query.name);
+    if (!k || !name) return res.status(400).json({ message: 'kind and name are required' });
+    const user = req.user._id;
+    const update = k.array ? { $pull: { [k.field]: name } } : { $set: { [k.field]: null } };
+    const changed = (await Trade.updateMany({ user, [k.field]: name }, update)).modifiedCount;
 
-    if (settings) {
-      // Filter out the matching model name and save the updated array
-      settings.customModels = settings.customModels.filter(m => m !== req.params.model);
-      await settings.save();
-    }
-
-    res.json({ success: true, settings });
+    const settings = await settingsFor(user);
+    settings[k.list] = settings[k.list].filter((n) => n !== name);
+    await settings.save();
+    res.json({ success: true, settings, trades: changed });
   } catch (error) {
-    res.status(500).json({ message: 'Error deleting model', error: error.message });
-  }
-});
-
-// ── POST /api/settings/mistake-tags ───────────────────────────────────────────
-/**
- * Add a custom mistake tag label to the user's settings.
- *
- * Mistake tags are short strings the user creates to categorise trading errors
- * (e.g. "chased entry", "revenge trade", "ignored stop-loss").  They appear as
- * selectable chips on the New Trade form so the user can tag each trade.
- *
- * Duplicate tags are silently ignored.
- *
- * Request body: { tag: string }
- * Response: 200 { success, settings }
- * Errors:   400 if tag name is missing
- */
-router.post('/mistake-tags', async (req, res) => {
-  try {
-    const { tag } = req.body;
-
-    if (!tag) {
-      return res.status(400).json({ message: 'Tag name required' });
-    }
-
-    let settings = await UserSettings.findOne({ user: req.user._id });
-
-    if (!settings) {
-      // First time — create the document with this tag as the only entry
-      settings = await UserSettings.create({ user: req.user._id, customMistakeTags: [tag] });
-    } else {
-      // Only push if not already present
-      if (!settings.customMistakeTags.includes(tag)) {
-        settings.customMistakeTags.push(tag);
-        await settings.save();
-      }
-    }
-
-    res.json({ success: true, settings });
-  } catch (error) {
-    res.status(500).json({ message: 'Error adding tag', error: error.message });
-  }
-});
-
-// ── POST /api/settings/custom-fields ─────────────────────────────────────────
-/**
- * Replace the user's entire customFields array with the submitted data.
- *
- * customFields is a flexible Mixed-type array that can hold any JSON structure.
- * This is a full replacement (not append) — whatever is submitted becomes the
- * new stored value, overwriting whatever was there before.
- *
- * If no settings document exists, one is created with the provided customFields.
- *
- * Request body: { customFields: any[] }
- * Response: 200 { success, settings }
- */
-router.post('/custom-fields', async (req, res) => {
-  try {
-    const { customFields } = req.body;
-
-    let settings = await UserSettings.findOne({ user: req.user._id });
-
-    if (!settings) {
-      // Create on first write
-      settings = await UserSettings.create({ user: req.user._id, customFields });
-    } else {
-      // Full replacement — overwrites the existing customFields array entirely
-      settings.customFields = customFields;
-      await settings.save();
-    }
-
-    res.json({ success: true, settings });
-  } catch (error) {
-    res.status(500).json({ message: 'Error saving custom fields', error: error.message });
+    res.status(500).json({ message: 'Error deleting item' });
   }
 });
 

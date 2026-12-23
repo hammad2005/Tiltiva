@@ -10,8 +10,8 @@
  *   - Post-trade review (mistake tags, what went right/wrong)
  *   - Market context (market condition)
  *
- * A pre-save hook automatically calculates P&L from prices and determines
- * the win/loss/breakeven result, so those fields are always consistent.
+ * A pre-save hook derives the win/loss/breakeven result from the P&L the
+ * user entered, so those fields are always consistent.
  *
  * Three indexes are created for the most common query patterns so MongoDB
  * does not need to do full-collection scans when filtering a user's trades.
@@ -101,7 +101,6 @@ const tradeSchema = new mongoose.Schema({
   },
 
   // Number of shares, contracts, or units traded.
-  // Combined with entry/exit prices by the pre-save hook to compute P&L.
   shares: {
     type: Number,
     default: null
@@ -111,7 +110,6 @@ const tradeSchema = new mongoose.Schema({
 
   // Net profit or loss on this trade in the user's chosen currency.
   // Positive = profit, negative = loss.
-  // Can be set directly, or auto-calculated from entry/exit/shares in the pre-save hook.
   profitLoss: {
     type: Number,
     required: true
@@ -192,6 +190,12 @@ const tradeSchema = new mongoose.Schema({
     type: String
   }],
 
+  // Which of the user's own rules (UserSettings.rules) this trade broke.
+  // Empty means every rule was followed.
+  brokenRules: [{
+    type: String
+  }],
+
   // Free-text notes on what the user executed well during this trade.
   whatWentRight: {
     type: String,
@@ -229,7 +233,8 @@ const tradeSchema = new mongoose.Schema({
 
   // ── Media ─────────────────────────────────────────────────────────────────────
 
-  // Array of URLs or file paths to chart screenshots attached to this trade.
+  // Ids of this trade's chart images (models/Screenshot.js holds the bytes),
+  // kept here so the trade list can show a count without loading any image.
   screenshots: [{
     type: String
   }],
@@ -245,26 +250,10 @@ const tradeSchema = new mongoose.Schema({
   timestamps: true
 });
 
-// ── Pre-save hook — auto-calculate P&L and result ──────────────────────────────
-// Runs before every .save() call.
-// If all three execution fields (entryPrice, exitPrice, shares) are present,
-// it computes P&L using the correct formula for the trade direction:
-//   Long:  (exitPrice − entryPrice) × shares  → positive when price went up
-//   Short: (entryPrice − exitPrice) × shares  → positive when price went down
-// After calculating (or if prices are not provided), it sets the result field
-// based on whether profitLoss is positive, negative, or exactly zero.
+// ── Pre-save hook — derive result from P&L ────────────────────────────────────
+// P&L is always what the user typed: entry/exit × size is wrong for futures and
+// forex (contract multipliers, pip values), so prices are stored for reference only.
 tradeSchema.pre('save', function() {
-  if (this.entryPrice != null && this.exitPrice != null && this.shares) {
-    if (this.direction === 'long') {
-      // For a long position: profit is made when the exit price exceeds the entry price
-      this.profitLoss = (this.exitPrice - this.entryPrice) * this.shares;
-    } else {
-      // For a short position: profit is made when the price falls (entry > exit)
-      this.profitLoss = (this.entryPrice - this.exitPrice) * this.shares;
-    }
-  }
-
-  // Determine the outcome label from the computed (or user-supplied) P&L value
   if (this.profitLoss > 0) {
     this.result = 'win';
   } else if (this.profitLoss < 0) {

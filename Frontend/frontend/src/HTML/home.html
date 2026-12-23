@@ -3,383 +3,593 @@
 <head>
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <link rel="icon" href="/favicon.svg" type="image/svg+xml">
     <title>Trade Notion - Trading Journal & Analytics Platform</title>
+    <meta name="description" content="A trading journal that records the setup, session and state of mind behind every trade, and turns it into an equity curve, drawdown and the numbers that matter.">
 
     <!--
-        home.html — Public marketing / landing page
-        ============================================
-        This is the first page visitors see before logging in.
-        It is served by Express at the root route GET /.
+        home.html — Public landing page, served at GET /
+        Notion-style minimal design: warm off-white page, ink text, hairline borders,
+        colour only for property tags and P&L. No JavaScript (Helmet's CSP blocks
+        inline scripts anyway).
 
-        Page structure:
-          1. <nav>      Fixed top navigation bar with logo, anchor links, and auth buttons
-          2. .hero      Full-width hero section with headline and CTA button
-          3. .features  Grid of six feature cards explaining what the app does
-          4. .about     "Built by Traders" section with three value-proposition cards
-          5. <footer>   Copyright, legal links, and support email
-
-        No JavaScript is needed on this page — it is purely informational.
-        Auth buttons link directly to /login.html and /register.html.
+        Sections: nav · hero (with example trade table) · what you record /
+        what you get back · also included · closing CTA · footer
     -->
 
+    <link rel="preconnect" href="https://fonts.googleapis.com">
+    <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+    <link href="https://fonts.googleapis.com/css2?family=DM+Mono:wght@400;500&family=DM+Sans:opsz,wght@9..40,400;9..40,500;9..40,600;9..40,700&display=swap" rel="stylesheet">
+    <link rel="stylesheet" href="/css/theme.css">
+
     <style>
-        /* ── Reset ────────────────────────────────────────────────────────────
-           Remove default browser margins, padding, and make all elements use
-           border-box sizing so padding doesn't add to the element's total width. */
-        * {
-            margin: 0;
-            padding: 0;
-            box-sizing: border-box;
-        }
 
-        /* ── Body ─────────────────────────────────────────────────────────────
-           System font stack picks the best available native font on each OS.
-           line-height: 1.6 improves readability of paragraph text. */
-        body {
-            font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, Oxygen, Ubuntu, Cantarell, sans-serif;
-            line-height: 1.6;
-            color: #333;
+        /* ── Hero ────────────────────────────────────────────────────────────── */
+        .hero { padding: 5.5rem 0 4rem; }
+        .eyebrow { font-family: var(--mono); font-size: 0.8rem; color: var(--muted); margin-bottom: 1.25rem; }
+        .hero h1 {
+            font-size: clamp(2.3rem, 5.2vw, 3.6rem);
+            line-height: 1.08;
+            letter-spacing: -0.035em;
+            font-weight: 700;
+            text-wrap: balance;
         }
+        .hero .lede { margin-top: 1.5rem; max-width: 36rem; font-size: 1.15rem; color: var(--muted); }
+        .hero-cta { margin-top: 2rem; display: flex; align-items: center; gap: 1.5rem; flex-wrap: wrap; }
 
-        /* ── Navigation bar ───────────────────────────────────────────────────
-           Fixed to the top so it stays visible while the user scrolls.
-           z-index: 1000 keeps it above all page content.
-           box-shadow gives a subtle depth effect to separate it from the page. */
-        nav {
-            background: #fff;
-            padding: 1rem 2rem;
-            box-shadow: 0 2px 10px rgba(0,0,0,0.1);
-            position: fixed;
-            width: 100%;
-            top: 0;
-            z-index: 1000;
+        /* Example journal — a Notion-style database view of five trades */
+        .journal {
+            margin-top: 4rem;
+            background: var(--surface);
+            border: 1px solid var(--line);
+            border-radius: 8px;
+            box-shadow: 0 1px 2px rgba(15, 15, 15, 0.04), 0 8px 24px rgba(15, 15, 15, 0.04);
+            overflow: hidden;
         }
-
-        /* Flex container that spreads logo, links, and buttons across the full width */
-        .nav-container {
-            max-width: 1200px;
-            margin: 0 auto;
+        .journal-head {
             display: flex;
             justify-content: space-between;
-            align-items: center;
-        }
-
-        /* Brand name shown in the indigo brand colour */
-        .logo {
-            font-size: 1.5rem;
-            font-weight: bold;
-            color: #4F46E5;
-        }
-
-        /* Horizontal list of anchor links that scroll to page sections */
-        .nav-links {
-            display: flex;
-            gap: 2rem;
-            list-style: none;
-        }
-
-        .nav-links a {
-            text-decoration: none;
-            color: #333;
-            font-weight: 500;
-            transition: color 0.3s;
-        }
-
-        /* Turn the link indigo on hover to indicate it's interactive */
-        .nav-links a:hover {
-            color: #4F46E5;
-        }
-
-        /* Right-hand side of the nav — Login (ghost) and Sign Up (filled) buttons */
-        .nav-buttons {
-            display: flex;
+            align-items: baseline;
+            padding: 1rem 1.25rem 0.75rem;
             gap: 1rem;
         }
-
-        /* Shared base styles for navigation and CTA buttons */
-        .btn {
-            padding: 0.6rem 1.5rem;
-            border: none;
-            border-radius: 5px;
-            cursor: pointer;
-            font-weight: 500;
-            transition: all 0.3s;
-            text-decoration: none;
+        .journal-title { font-weight: 600; font-size: 1rem; }
+        .journal-note { font-family: var(--mono); font-size: 0.75rem; color: var(--faint); }
+        .table-scroll { overflow-x: auto; }
+        table { width: 100%; border-collapse: collapse; font-size: 0.875rem; white-space: nowrap; }
+        th {
+            text-align: left;
+            font-weight: 400;
+            color: var(--muted);
+            font-size: 0.8rem;
+            padding: 0.5rem 1.25rem;
+            border-top: 1px solid var(--line);
+            border-bottom: 1px solid var(--line);
         }
+        td { padding: 0.6rem 1.25rem; border-bottom: 1px solid var(--line); }
+        tbody tr:hover { background: var(--hover); }
+        th.num { font-family: var(--sans); }
+        .sym { font-weight: 500; }
 
-        /* Login button — transparent background, indigo text */
-        .btn-login {
-            background: transparent;
-            color: #4F46E5;
-        }
 
-        /* Sign Up button — solid indigo background, white text */
-        .btn-signup {
-            background: #4F46E5;
-            color: white;
-        }
-
-        .btn-signup:hover {
-            background: #4338CA;
-        }
-
-        /* ── Hero section ─────────────────────────────────────────────────────
-           Full-width banner directly below the nav.
-           margin-top: 80px pushes it below the fixed navbar height.
-           Diagonal gradient gives a modern, vibrant look. */
-        .hero {
-            margin-top: 80px;
-            padding: 4rem 2rem;
-            background: linear-gradient(135deg, #667eea 0%, #764ba2 100%);
-            color: white;
-            text-align: center;
-        }
-
-        /* Large headline — the main value proposition in one sentence */
-        .hero h1 {
-            font-size: 3rem;
-            margin-bottom: 1rem;
-        }
-
-        /* Subtitle that supports the headline with a bit more detail */
-        .hero p {
-            font-size: 1.3rem;
-            margin-bottom: 2rem;
-            opacity: 0.95;
-        }
-
-        /* Primary call-to-action button — links to the registration page */
-        .hero .btn-cta {
-            background: white;
-            color: #4F46E5;
-            padding: 1rem 2.5rem;
-            font-size: 1.1rem;
-        }
-
-        /* Subtle lift effect on hover to invite the user to click */
-        .hero .btn-cta:hover {
-            transform: translateY(-2px);
-            box-shadow: 0 10px 20px rgba(0,0,0,0.2);
-        }
-
-        /* ── Features section ─────────────────────────────────────────────────
-           Six cards arranged in a responsive CSS grid.
-           auto-fit + minmax allows the grid to reflow from 3 columns to 2 to 1
-           as the viewport narrows, without any media queries. */
-        .features {
-            padding: 4rem 2rem;
-            max-width: 1200px;
-            margin: 0 auto;
-        }
-
-        .features h2 {
-            text-align: center;
-            font-size: 2.5rem;
-            margin-bottom: 3rem;
-            color: #1f2937;
-        }
-
-        .features-grid {
+        .journal-foot {
             display: grid;
-            grid-template-columns: repeat(auto-fit, minmax(300px, 1fr));
-            gap: 2rem;
+            grid-template-columns: repeat(4, auto) 1fr;
+            align-items: center;
+            gap: 2.5rem;
+            padding: 1rem 1.25rem 1.1rem;
         }
+        .stat-label { font-size: 0.75rem; color: var(--muted); }
+        .stat-value { font-family: var(--mono); font-size: 1.05rem; }
+        .spark { width: 100%; height: 44px; }
 
-        /* Individual feature card — light grey background with hover animation */
-        .feature-card {
-            padding: 2rem;
-            border-radius: 10px;
-            background: #f9fafb;
-            transition: transform 0.3s, box-shadow 0.3s;
-        }
-
-        /* Cards lift slightly on hover to signal interactivity */
-        .feature-card:hover {
-            transform: translateY(-5px);
-            box-shadow: 0 10px 30px rgba(0,0,0,0.1);
-        }
-
-        /* Large emoji icon at the top of each card */
-        .feature-icon {
-            font-size: 3rem;
-            margin-bottom: 1rem;
-        }
-
-        .feature-card h3 {
-            font-size: 1.5rem;
-            margin-bottom: 0.5rem;
-            color: #1f2937;
-        }
-
-        .feature-card p {
-            color: #6b7280;
-        }
-
-        /* ── About section ────────────────────────────────────────────────────
-           Same layout as features — reuses the features-grid class for the
-           three value-proposition cards below the intro paragraph. */
-        .about {
-            padding: 4rem 2rem;
-            max-width: 1200px;
-            margin: 0 auto;
-        }
-
-        .about h2 {
-            text-align: center;
-            font-size: 2.5rem;
-            margin-bottom: 3rem;
-            color: #1f2937;
-        }
-
-        /* ── Footer ───────────────────────────────────────────────────────────
-           Dark background separates it from the page content.
-           Contains copyright notice, legal page links, and support email. */
-        footer {
-            background: #1f2937;
-            color: white;
-            padding: 3rem 2rem;
-            text-align: center;
-        }
-
-        /* Footer links are muted grey by default, turning white on hover */
-        footer a {
-            color: #9ca3af;
+        /* The losing row is "selected" and links down to its opened page */
+        tr.row-open td { background: var(--row); }
+        .open-pill {
+            margin-left: 0.5rem;
+            font-size: 0.7rem;
             text-decoration: none;
+            color: var(--muted);
+            border: 1px solid var(--line);
+            background: var(--surface);
+            border-radius: 4px;
+            padding: 0 0.35rem;
+            vertical-align: 1px;
         }
+        .open-pill:hover { color: var(--ink); border-color: var(--faint); }
 
-        footer a:hover {
-            color: white;
+        /* ── Opened trade (Notion page) ──────────────────────────────────────── */
+        .split { display: grid; grid-template-columns: 1fr 1.15fr; gap: 4rem; align-items: start; }
+        .split .copy { position: sticky; top: 6rem; }
+        .split .copy p + p { margin-top: 1rem; }
+        .page {
+            background: var(--surface);
+            border: 1px solid var(--line);
+            border-radius: 8px;
+            box-shadow: 0 1px 2px rgba(15, 15, 15, 0.04), 0 12px 32px rgba(15, 15, 15, 0.06);
+            padding: 1.5rem 1.75rem 1.75rem;
+        }
+        .crumb { font-family: var(--mono); font-size: 0.75rem; color: var(--faint); }
+        .page h3 { font-size: 1.6rem; letter-spacing: -0.02em; margin: 0.5rem 0 1.25rem; line-height: 1.2; }
+        .page .props li { grid-template-columns: 8.5rem 1fr; padding: 0.45rem 0; border: 0; font-size: 0.875rem; align-items: center; }
+        .page .props .tag + .tag { margin-left: 0.3rem; }
+        .meter { display: inline-flex; gap: 3px; vertical-align: middle; margin-right: 0.5rem; }
+        .meter i { width: 6px; height: 12px; border-radius: 1px; background: var(--line); }
+        .meter i.on { background: var(--ink); }
+        .page hr { border: 0; border-top: 1px solid var(--line); margin: 1.25rem 0; }
+        .page h4 { font-size: 0.95rem; font-weight: 600; margin-bottom: 0.35rem; }
+        .page blockquote { border-left: 3px solid var(--ink); padding-left: 0.9rem; font-size: 0.925rem; }
+
+        /* ── Emotion breakdown — diverging bars around zero ──────────────────── */
+        .breakdown {
+            margin-top: 3rem;
+            background: var(--surface);
+            border: 1px solid var(--line);
+            border-radius: 8px;
+        }
+        .br-row {
+            display: grid;
+            grid-template-columns: 9rem 4rem 5rem 1fr 6.5rem;
+            align-items: center;
+            gap: 0 1rem;
+            padding: 0.85rem 1.25rem;
+            border-bottom: 1px solid var(--line);
+            font-size: 0.9rem;
+        }
+        .br-row:last-child { border-bottom: 0; }
+        .br-head { color: var(--muted); font-size: 0.8rem; padding-top: 0.6rem; padding-bottom: 0.6rem; }
+        .br-head .num { font-family: var(--sans); }
+        .bar { display: grid; grid-template-columns: 1fr 1fr; height: 14px; }
+        .bar > span { position: relative; }
+        .bar > span:first-child { border-right: 1px solid var(--faint); }
+        .bar b { position: absolute; top: 2px; bottom: 2px; border-radius: 2px; }
+        .bar .pos { left: 0; background: #6aa77f; }
+        .bar .neg { right: 0; background: #e08b7c; }
+        .takeaway {
+            display: flex;
+            gap: 0.5rem 2.5rem;
+            flex-wrap: wrap;
+            margin-top: 1.5rem;
+            font-family: var(--mono);
+            font-size: 0.85rem;
+            color: var(--muted);
+        }
+        .takeaway strong { font-weight: 500; }
+
+        /* ── Sections ────────────────────────────────────────────────────────── */
+        section.block { padding: 5rem 0; border-top: 1px solid var(--line); }
+        .block h2 { font-size: clamp(1.6rem, 3vw, 2.1rem); letter-spacing: -0.025em; line-height: 1.2; font-weight: 700; max-width: 26ch; text-wrap: balance; }
+        .block .sub { margin-top: 0.9rem; color: var(--muted); max-width: 38rem; }
+
+        .two-col { margin-top: 3rem; display: grid; grid-template-columns: 1fr 1fr; gap: 4rem; }
+        .col-title { font-family: var(--mono); font-size: 0.8rem; color: var(--muted); padding-bottom: 0.75rem; border-bottom: 1px solid var(--line); }
+
+        /* Property list — label on the left, value on the right, like a Notion page header */
+        .props { list-style: none; }
+        .props li { display: grid; grid-template-columns: 9.5rem 1fr; gap: 1rem; padding: 0.7rem 0; border-bottom: 1px solid var(--line); font-size: 0.925rem; }
+        .props .k { color: var(--muted); }
+
+        .three-col { margin-top: 3rem; display: grid; grid-template-columns: repeat(3, 1fr); gap: 3rem; }
+        .three-col h3 { font-size: 1rem; font-weight: 600; margin-bottom: 0.4rem; }
+        .three-col p { color: var(--muted); font-size: 0.95rem; }
+
+        .closing { padding: 6rem 0; border-top: 1px solid var(--line); }
+        .closing h2 { font-size: clamp(1.8rem, 3.6vw, 2.5rem); letter-spacing: -0.03em; line-height: 1.15; max-width: 22ch; text-wrap: balance; }
+        .closing p { margin-top: 1rem; color: var(--muted); max-width: 34rem; }
+        .closing .btn { margin-top: 2rem; }
+
+
+        .open-pill:hover .arr, .open-pill:focus-visible .arr { transform: translateY(2px); }
+
+
+        /* ── Hero table ↔ equity curve ── hover a row to find it on the curve, and back */
+        tbody tr td { transition: background 0.12s; }
+        .spark-wrap { position: relative; justify-self: end; width: 100%; max-width: 260px; height: 44px; }
+        .spark-wrap .spark { display: block; max-width: none; }
+        .pt {
+            position: absolute;
+            width: 9px; height: 9px;
+            margin: -4.5px 0 0 -4.5px;
+            border-radius: 50%;
+            background: var(--surface);
+            border: 2px solid var(--ink);
+            opacity: 0;
+            transform: scale(0.4);
+            transition: opacity 0.15s, transform 0.15s;
+            font-style: normal;
+        }
+        .pt span {
+            position: absolute;
+            bottom: calc(100% + 6px);
+            left: 50%;
+            transform: translateX(-50%);
+            white-space: nowrap;
+            font-family: var(--mono);
+            font-size: 0.7rem;
+            color: var(--ink);
+            background: var(--surface);
+            border: 1px solid var(--line);
+            border-radius: 4px;
+            padding: 0 0.3rem;
+            opacity: 0;
+            transition: opacity 0.12s;
+        }
+        .pt-4 span { left: auto; right: -6px; transform: none; }   /* keep right-hand labels inside the card */
+        .pt-5 span { left: auto; right: 10px; bottom: auto; top: -4px; transform: none; }
+        .spark-wrap:hover .pt { opacity: 0.35; transform: scale(0.7); }
+        .pt:hover,
+        .journal:has(tbody tr:nth-child(1):hover) .pt-1,
+        .journal:has(tbody tr:nth-child(2):hover) .pt-2,
+        .journal:has(tbody tr:nth-child(3):hover) .pt-3,
+        .journal:has(tbody tr:nth-child(4):hover) .pt-4,
+        .journal:has(tbody tr:nth-child(5):hover) .pt-5 { opacity: 1 !important; transform: scale(1) !important; }
+        .pt:hover span,
+        .journal:has(tbody tr:nth-child(1):hover) .pt-1 span,
+        .journal:has(tbody tr:nth-child(2):hover) .pt-2 span,
+        .journal:has(tbody tr:nth-child(3):hover) .pt-3 span,
+        .journal:has(tbody tr:nth-child(4):hover) .pt-4 span,
+        .journal:has(tbody tr:nth-child(5):hover) .pt-5 span { opacity: 1; }
+        .journal:has(.pt-1:hover) tbody tr:nth-child(1) td,
+        .journal:has(.pt-2:hover) tbody tr:nth-child(2) td,
+        .journal:has(.pt-3:hover) tbody tr:nth-child(3) td,
+        .journal:has(.pt-4:hover) tbody tr:nth-child(4) td,
+        .journal:has(.pt-5:hover) tbody tr:nth-child(5) td { background: var(--hover); }
+
+        /* The opened trade flashes when you arrive from the "Open" button */
+        #trade:target .page { animation: arrive 1.4s ease-out; }
+        @keyframes arrive { 0% { box-shadow: 0 0 0 3px var(--ink), 0 12px 32px rgba(15,15,15,0.06); } 100% { box-shadow: 0 0 0 3px transparent, 0 12px 32px rgba(15,15,15,0.06); } }
+
+        /* Notion-style property rows: a soft highlight behind the row you point at */
+        .props li { transition: background 0.12s; border-radius: 4px; }
+        .page .props li { margin: 0 -0.5rem; padding-left: 0.5rem; padding-right: 0.5rem; }
+        .page .props li:hover, .two-col .props li:hover { background: var(--hover); }
+        .meter i { transition: transform 0.15s; }
+        .page .props li:hover .meter i.on { transform: scaleY(1.25); }
+        .meter i:nth-child(2) { transition-delay: 0.02s; } .meter i:nth-child(3) { transition-delay: 0.04s; }
+        .meter i:nth-child(4) { transition-delay: 0.06s; } .meter i:nth-child(5) { transition-delay: 0.08s; }
+        .meter i:nth-child(6) { transition-delay: 0.10s; } .meter i:nth-child(7) { transition-delay: 0.12s; }
+        .meter i:nth-child(8) { transition-delay: 0.14s; }
+
+        /* ── Emotion breakdown ── focus one row, dim the rest, show which trades it holds */
+        .br-row { transition: opacity 0.15s, background 0.15s; }
+        .br-row b { transition: filter 0.15s; }
+        .breakdown:has(.br-row:not(.br-head):hover) .br-row:not(.br-head):not(:hover) { opacity: 0.4; }
+        .br-row:not(.br-head):hover { background: var(--hover); }
+        .br-row:hover b { filter: saturate(1.6) brightness(0.9); }
+        .br-trades {
+            grid-column: 1 / -1;
+            font-family: var(--mono);
+            font-size: 0.75rem;
+            color: var(--muted);
+            max-height: 0;
+            overflow: hidden;
+            opacity: 0;
+            transition: max-height 0.2s ease, opacity 0.15s, margin 0.2s;
+        }
+        .br-row:hover .br-trades, .br-row:focus-within .br-trades { max-height: 2rem; opacity: 1; margin-top: 0.4rem; }
+        .br-row:focus-visible { outline: 2px solid var(--ink); outline-offset: -2px; border-radius: 4px; }
+        .breakdown:has(.br-row:focus-visible) .br-row:not(.br-head):not(:focus-visible) { opacity: 0.4; }
+        .br-trades a { color: var(--ink); }
+
+        /* Hover a takeaway to light up the rows it adds up */
+        .takeaway > span { cursor: default; padding: 0.1rem 0.35rem; margin: 0 -0.35rem; border-radius: 4px; transition: background 0.15s; }
+        .takeaway > span:hover { background: var(--hover); }
+        #insight:has(.tk-good:hover) .br-row.bad,
+        #insight:has(.tk-bad:hover) .br-row.good { opacity: 0.35; }
+        #insight:has(.tk-good:hover) .br-row.good,
+        #insight:has(.tk-bad:hover) .br-row.bad { background: var(--hover); }
+
+        /* Feature columns: the rule above each one darkens as you point at it */
+        .three-col > div { border-top: 1px solid var(--line); padding-top: 1.1rem; transition: border-color 0.2s; }
+        .three-col > div:hover { border-color: var(--ink); }
+
+
+        /* ── Small screens ───────────────────────────────────────────────────── */
+        @media (max-width: 760px) {
+            .nav-links { display: none; }
+            .nav-inner { justify-content: space-between; }
+            .hero { padding: 3.5rem 0 3rem; }
+            .two-col, .three-col, .split { grid-template-columns: 1fr; gap: 2.5rem; }
+            .split .copy { position: static; }
+            .page { padding: 1.25rem; }
+            .br-row { grid-template-columns: 6.5rem 1fr 5.5rem; }
+            .br-row .hide-sm { display: none; }
+            .props li { grid-template-columns: 8rem 1fr; }
+            .journal-foot { grid-template-columns: repeat(2, 1fr); gap: 1rem 1.5rem; }
+            .spark-wrap { grid-column: 1 / -1; justify-self: stretch; max-width: none; }
+            .journal-note { display: none; }
         }
     </style>
 </head>
 <body>
 
-    <!-- ── Navigation bar ──────────────────────────────────────────────────────
-         Fixed at the top of the viewport.
-         Logo = brand name (no link — already on the home page).
-         Nav links scroll to the #features and #about sections on this page.
-         Auth buttons link to the login and registration HTML pages. -->
-    <nav>
-        <div class="nav-container">
-            <div class="logo">Trade Notion</div>
+    <nav aria-label="Main">
+        <div class="wrap nav-inner">
+            <a href="/" class="logo">trade notion</a>
             <ul class="nav-links">
-                <li><a href="#features">Features</a></li>
-                <li><a href="#about">About Us</a></li>
+                <li><a href="#trade">How it works</a></li>
+                <li><a href="#more">Features</a></li>
                 <li><a href="#contact">Contact</a></li>
             </ul>
-            <div class="nav-buttons">
-                <!-- Ghost login button — takes existing users straight to the login form -->
-                <a href="/login.html" class="btn btn-login">Login</a>
-                <!-- Primary CTA — new visitors click this to create an account -->
-                <a href="/register.html" class="btn btn-signup">Sign Up</a>
+            <div class="nav-auth">
+                <a href="/login" class="link-quiet">Log in</a>
+                <a href="/register" class="btn">Sign up</a>
             </div>
         </div>
     </nav>
 
-    <!-- ── Hero section ────────────────────────────────────────────────────────
-         The first thing visitors see — headline, tagline, and one big CTA.
-         The gradient background and white CTA button create high visual contrast. -->
-    <section class="hero">
-        <h1>Elevate Your Trading Journey</h1>
-        <p>The ultimate trading journal and analytics platform for serious traders</p>
-        <!-- Links to registration — the primary conversion action on this page -->
-        <a href="/register.html" class="btn btn-cta">Start Trading Smarter</a>
-    </section>
+    <main>
+        <!-- ── Hero ─────────────────────────────────────────────────────────── -->
+        <header class="hero">
+            <div class="wrap">
+                <p class="eyebrow">Trading journal &amp; analytics</p>
+                <h1>Know why you win.<br>And why you don't.</h1>
+                <p class="lede">
+                    Log every trade with its setup, session and the state of mind you took it in.
+                    Trade Notion turns that record into an equity curve, a drawdown chart and the
+                    numbers that show what to keep doing.
+                </p>
+                <div class="hero-cta">
+                    <a href="/register" class="btn btn-lg">Start your journal<span class="arr" aria-hidden="true">→</span></a>
+                    <a href="/login" class="link-quiet">I already have an account <span class="arr" aria-hidden="true">→</span></a>
+                </div>
 
-    <!-- ── Features section ────────────────────────────────────────────────────
-         Six cards, each explaining one core capability of the app.
-         id="features" is the anchor target for the nav "Features" link. -->
-    <section id="features" class="features">
-        <h2>Powerful Features for Better Trading</h2>
-        <div class="features-grid">
-
-            <!-- Analytics card — deep stats and visual performance reports -->
-            <div class="feature-card">
-                <div class="feature-icon">📊</div>
-                <h3>Advanced Analytics</h3>
-                <p>Gain deep insights into your trading performance with comprehensive statistics and visual reports.</p>
+                <!-- Example data: the stats and sparkline below are computed from these five rows -->
+                <figure class="journal" aria-label="Example trade journal">
+                    <div class="journal-head">
+                        <span class="journal-title">Trades · December</span>
+                        <span class="journal-note">example data</span>
+                    </div>
+                    <div class="table-scroll">
+                        <table>
+                            <thead>
+                                <tr>
+                                    <th>Date</th>
+                                    <th>Symbol</th>
+                                    <th>Side</th>
+                                    <th><span class="has-tip" tabindex="0">Session<span class="tip below" role="tooltip">Pre-market, morning, midday, afternoon, power hour or after-hours. Shows which part of the day you trade best.</span></span></th>
+                                    <th><span class="has-tip" tabindex="0">Setup<span class="tip below" role="tooltip">Your own strategy names. You set them up once in Settings, then pick one per trade.</span></span></th>
+                                    <th>Emotion before</th>
+                                    <th class="num">P&amp;L</th>
+                                </tr>
+                            </thead>
+                            <tbody>
+                                <tr>
+                                    <td>Mon 14</td>
+                                    <td class="sym">NAS100</td>
+                                    <td><span class="tag t-green">Long</span></td>
+                                    <td>Morning</td>
+                                    <td><span class="tag t-blue">ORB breakout</span></td>
+                                    <td><span class="tag t-gray">Calm</span></td>
+                                    <td class="num win">+312.50</td>
+                                </tr>
+                                <tr>
+                                    <td>Mon 14</td>
+                                    <td class="sym">EURUSD</td>
+                                    <td><span class="tag t-red">Short</span></td>
+                                    <td>Midday</td>
+                                    <td><span class="tag t-purple">VWAP fade</span></td>
+                                    <td><span class="tag t-yellow">Anxious</span></td>
+                                    <td class="num loss">−140.00</td>
+                                </tr>
+                                <tr>
+                                    <td>Tue 15</td>
+                                    <td class="sym">AAPL</td>
+                                    <td><span class="tag t-green">Long</span></td>
+                                    <td>Power hour</td>
+                                    <td><span class="tag t-yellow">Pullback</span></td>
+                                    <td><span class="tag t-gray">Confident</span></td>
+                                    <td class="num win">+186.00</td>
+                                </tr>
+                                <tr class="row-open">
+                                    <td>Wed 16<a href="#trade" class="open-pill" aria-label="Open the SPY trade">Open <span class="arr" aria-hidden="true">↓</span></a></td>
+                                    <td class="sym">SPY</td>
+                                    <td><span class="tag t-red">Short</span></td>
+                                    <td>Morning</td>
+                                    <td><span class="tag t-blue">ORB breakout</span></td>
+                                    <td><span class="tag t-red">Greedy</span></td>
+                                    <td class="num loss">−255.00</td>
+                                </tr>
+                                <tr>
+                                    <td>Thu 17</td>
+                                    <td class="sym">TSLA</td>
+                                    <td><span class="tag t-green">Long</span></td>
+                                    <td>Morning</td>
+                                    <td><span class="tag t-yellow">Pullback</span></td>
+                                    <td><span class="tag t-gray">Calm</span></td>
+                                    <td class="num win">+428.00</td>
+                                </tr>
+                            </tbody>
+                        </table>
+                    </div>
+                    <div class="journal-foot">
+                        <div><div class="stat-label"><span class="has-tip" tabindex="0">Net P&amp;L<span class="tip" role="tooltip">Sum of every closed trade.<code><span class="tw">312.50</span> <span class="tl">− 140.00</span> <span class="tw">+ 186.00</span> <span class="tl">− 255.00</span> <span class="tw">+ 428.00</span></code></span></span></div><div class="stat-value win">+531.50</div></div>
+                        <div><div class="stat-label"><span class="has-tip" tabindex="0">Win rate<span class="tip" role="tooltip">Winning trades out of all trades.<code>3 wins ÷ 5 trades = 60%</code></span></span></div><div class="stat-value">60%</div></div>
+                        <div><div class="stat-label"><span class="has-tip" tabindex="0">Profit factor<span class="tip" role="tooltip">What you make for every 1.00 you lose. Above 1 means the trading pays.<code>926.50 won ÷ 395.00 lost = 2.35</code></span></span></div><div class="stat-value">2.35</div></div>
+                        <div><div class="stat-label"><span class="has-tip" tabindex="0">Trades<span class="tip" role="tooltip">Closed trades, Mon 14 to Thu 17. Hover a row to find it on the curve.</span></span></div><div class="stat-value">5</div></div>
+                        <!-- Cumulative P&L 0 → 312.5 → 172.5 → 358.5 → 103.5 → 531.5, scaled to y = 40 − v/15 -->
+                        <div class="spark-wrap">
+                            <svg class="spark" viewBox="0 0 250 44" preserveAspectRatio="none" role="img" aria-label="Equity curve rising from 0 to 531.50">
+                            <line x1="0" y1="40" x2="250" y2="40" stroke="#e9e9e7" stroke-width="1"/>
+                            <polyline fill="none" stroke="#37352f" stroke-width="1.5" stroke-linejoin="round" vector-effect="non-scaling-stroke"
+                                      points="0,40 50,19.2 100,28.5 150,16.1 200,33.1 250,4.6"/>
+                        </svg>
+                            <i class="pt pt-1" style="left:20%;top:43.6%" aria-hidden="true"><span>Mon 14 · +312.50 → 312.50</span></i>
+                            <i class="pt pt-2" style="left:40%;top:64.8%" aria-hidden="true"><span>Mon 14 · −140.00 → 172.50</span></i>
+                            <i class="pt pt-3" style="left:60%;top:36.6%" aria-hidden="true"><span>Tue 15 · +186.00 → 358.50</span></i>
+                            <i class="pt pt-4" style="left:80%;top:75.2%" aria-hidden="true"><span>Wed 16 · −255.00 → 103.50</span></i>
+                            <i class="pt pt-5" style="left:100%;top:10.5%" aria-hidden="true"><span>Thu 17 · +428.00 → 531.50</span></i>
+                        </div>
+                    </div>
+                </figure>
             </div>
+        </header>
 
-            <!-- Journal card — detailed trade logging with notes and emotions -->
-            <div class="feature-card">
-                <div class="feature-icon">📝</div>
-                <h3>Trade Journal</h3>
-                <p>Log every trade with detailed notes, screenshots, and emotions to track your progress over time.</p>
-            </div>
+        <!-- ── One trade, opened — the SPY row from the table above ────────── -->
+        <section id="trade" class="block">
+            <div class="wrap split">
+                <div class="copy">
+                    <h2>Every trade gets its own page.</h2>
+                    <p class="sub">
+                        Price and P&amp;L sit next to the setup, the market you took it in, how you
+                        felt going in and coming out, and what you would do differently, written while
+                        it is still fresh.
+                    </p>
+                    <p class="sub">
+                        Emotion, confidence and mistakes are fields, not free text, so they can be
+                        counted later.
+                    </p>
+                </div>
 
-            <!-- Metrics card — key performance indicators like win rate and expectancy -->
-            <div class="feature-card">
-                <div class="feature-icon">📈</div>
-                <h3>Performance Metrics</h3>
-                <p>Monitor win rate, profit factor, expectancy, and other key metrics that matter to your success.</p>
+                <article class="page" aria-label="Example trade page">
+                    <div class="crumb">Trades / December / SPY</div>
+                    <h3>SPY short, Wed 16</h3>
+                    <ul class="props">
+                        <li><span class="k">Result</span><span><span class="tag t-red">Loss</span> <span class="num loss" style="margin-left:.4rem">−255.00</span></span></li>
+                        <li><span class="k">Setup</span><span><span class="tag t-blue">ORB breakout</span></span></li>
+                        <li><span class="k">Session</span><span>Morning</span></li>
+                        <li><span class="k"><span class="has-tip" tabindex="0">Market<span class="tip" role="tooltip">Trending, ranging, volatile or calm. A setup that works in a trend often fails in a range.</span></span></span><span><span class="tag t-gray">Ranging</span></span></li>
+                        <li><span class="k"><span class="has-tip" tabindex="0">Emotion before<span class="tip" role="tooltip">Picked before you enter, from nine states: calm, confident, disciplined, neutral, excited, anxious, fearful, greedy, impulsive.</span></span></span><span><span class="tag t-red">Greedy</span></span></li>
+                        <li><span class="k"><span class="has-tip" tabindex="0">Emotion after<span class="tip" role="tooltip">How the trade left you: satisfied, proud, relieved, neutral, disappointed, frustrated, regretful or angry.</span></span></span><span><span class="tag t-yellow">Frustrated</span></span></li>
+                        <li><span class="k"><span class="has-tip" tabindex="0">Confidence<span class="tip" role="tooltip">1 to 10, set before entry. High confidence on a losing trade is worth a second look.</span></span></span><span><span class="meter" aria-hidden="true"><i class="on"></i><i class="on"></i><i class="on"></i><i class="on"></i><i class="on"></i><i class="on"></i><i class="on"></i><i class="on"></i><i></i><i></i></span>8 / 10</span></li>
+                        <li><span class="k"><span class="has-tip" tabindex="0">Mistakes<span class="tip" role="tooltip">Your own tags. Reuse the same wording so a repeat mistake is easy to spot.</span></span></span><span><span class="tag t-purple">Moved stop</span><span class="tag t-purple">No retest</span></span></li>
+                    </ul>
+                    <hr>
+                    <h4>What went wrong</h4>
+                    <blockquote>
+                        Monday's ORB paid, so I took the same setup into a ranging open without
+                        waiting for the retest. When it went against me I moved my stop instead of
+                        taking the planned loss.
+                    </blockquote>
+                </article>
             </div>
+        </section>
 
-            <!-- Goals card — target setting and progress tracking -->
-            <div class="feature-card">
-                <div class="feature-icon">🎯</div>
-                <h3>Goal Tracking</h3>
-                <p>Set and track your trading goals to stay focused and motivated on your journey to profitability.</p>
-            </div>
+        <!-- ── The payoff — same five trades grouped by emotion before ──────── -->
+        <!-- Calm 312.50 + 428.00 = 740.50; bar widths are % of the largest (740.50) -->
+        <section id="insight" class="block">
+            <div class="wrap">
+                <h2>Then the numbers tell you which version of you to trust.</h2>
+                <p class="sub">The same five trades, grouped by how you felt going in. This is the Emotion Before table on the analytics page.</p>
 
-            <!-- Security card — reassures users their data is protected -->
-            <div class="feature-card">
-                <div class="feature-icon">🔒</div>
-                <h3>Secure & Private</h3>
-                <p>Your trading data is encrypted and protected with bank-level security protocols.</p>
-            </div>
+                <div class="breakdown" role="table" aria-label="P&amp;L by emotion before the trade">
+                    <div class="br-row br-head" role="row">
+                        <span role="columnheader">Emotion before</span>
+                        <span role="columnheader" class="hide-sm">Trades</span>
+                        <span role="columnheader" class="hide-sm">Win rate</span>
+                        <span role="columnheader" aria-hidden="true"></span>
+                        <span role="columnheader" class="num">Net P&amp;L</span>
+                    </div>
+                    <div class="br-row good" role="row" tabindex="0">
+                        <span role="cell"><span class="tag t-gray">Calm</span></span>
+                        <span role="cell" class="num hide-sm" style="text-align:left">2</span>
+                        <span role="cell" class="num hide-sm" style="text-align:left">100%</span>
+                        <span class="bar" aria-hidden="true"><span></span><span><b class="pos" style="width:100%"></b></span></span>
+                        <span role="cell" class="num win">+740.50</span>
+                        <span class="br-trades">NAS100 +312.50 · TSLA +428.00</span>
+                    </div>
+                    <div class="br-row good" role="row" tabindex="0">
+                        <span role="cell"><span class="tag t-gray">Confident</span></span>
+                        <span role="cell" class="num hide-sm" style="text-align:left">1</span>
+                        <span role="cell" class="num hide-sm" style="text-align:left">100%</span>
+                        <span class="bar" aria-hidden="true"><span></span><span><b class="pos" style="width:25.1%"></b></span></span>
+                        <span role="cell" class="num win">+186.00</span>
+                        <span class="br-trades">AAPL +186.00</span>
+                    </div>
+                    <div class="br-row bad" role="row" tabindex="0">
+                        <span role="cell"><span class="tag t-yellow">Anxious</span></span>
+                        <span role="cell" class="num hide-sm" style="text-align:left">1</span>
+                        <span role="cell" class="num hide-sm" style="text-align:left">0%</span>
+                        <span class="bar" aria-hidden="true"><span><b class="neg" style="width:18.9%"></b></span><span></span></span>
+                        <span role="cell" class="num loss">−140.00</span>
+                        <span class="br-trades">EURUSD −140.00</span>
+                    </div>
+                    <div class="br-row bad" role="row" tabindex="0">
+                        <span role="cell"><span class="tag t-red">Greedy</span></span>
+                        <span role="cell" class="num hide-sm" style="text-align:left">1</span>
+                        <span role="cell" class="num hide-sm" style="text-align:left">0%</span>
+                        <span class="bar" aria-hidden="true"><span><b class="neg" style="width:34.4%"></b></span><span></span></span>
+                        <span role="cell" class="num loss">−255.00</span>
+                        <span class="br-trades">SPY −255.00 · <a href="#trade">see the trade page</a></span>
+                    </div>
+                </div>
 
-            <!-- Calendar card — visual monthly view of trading activity -->
-            <div class="feature-card">
-                <div class="feature-icon">📅</div>
-                <h3>Trading Calendar</h3>
-                <p>Visualise every trading day on a calendar — see your wins, losses, and P&L at a glance.</p>
+                <div class="takeaway">
+                    <span class="tk-good">Calm or confident: <strong class="win">3 trades, +926.50</strong></span>
+                    <span class="tk-bad">Anxious or greedy: <strong class="loss">2 trades, −395.00</strong></span>
+                </div>
             </div>
+        </section>
 
-        </div>
-    </section>
+        <!-- ── What you record / what you get back ─────────────────────────── -->
+        <section id="record" class="block">
+            <div class="wrap">
+                <h2>Everything it records, and everything it gives back.</h2>
+                <div class="two-col">
+                    <div>
+                        <div class="col-title">What you record</div>
+                        <ul class="props">
+                            <li><span class="k">Execution</span><span>Symbol, side, entry, exit, size</span></li>
+                            <li><span class="k">Risk</span><span>Stop, target, risk amount, R:R</span></li>
+                            <li><span class="k">Context</span><span>Session, setup, market condition</span></li>
+                            <li><span class="k">Psychology</span><span>Emotion before and after, confidence</span></li>
+                            <li><span class="k">Review</span><span>What went right, what went wrong, notes</span></li>
+                        </ul>
+                    </div>
+                    <div>
+                        <div class="col-title">What you get back</div>
+                        <ul class="props">
+                            <li><span class="k">Curves</span><span>Equity, drawdown, rolling P&amp;L</span></li>
+                            <li><span class="k">Ratios</span><span>Profit factor, expectancy, Sharpe</span></li>
+                            <li><span class="k">Timing</span><span>Your best and worst days to trade</span></li>
+                            <li><span class="k">Breakdowns</span><span>By symbol, emotion and confidence</span></li>
+                            <li><span class="k">History</span><span>Every trade, filterable and searchable</span></li>
+                        </ul>
+                    </div>
+                </div>
+            </div>
+        </section>
 
-    <!-- ── About section ────────────────────────────────────────────────────────
-         Addresses the "why" — explains the philosophy behind the product and
-         who it was built for.  Three sub-cards reinforce the core value props.
-         id="about" is the anchor target for the nav "About Us" link. -->
-    <section id="about" class="about">
-        <h2>Built by Traders, for Traders</h2>
-        <p style="text-align:center;color:#6b7280;max-width:700px;margin:0 auto 3rem;font-size:1.1rem;line-height:1.8;">
-            Trade Notion was founded by traders, for traders. We understand the challenges of maintaining discipline,
-            tracking performance, and continuously improving your trading strategy. Whether you're a day trader,
-            swing trader, or long-term investor — Trade Notion helps you stay accountable and focused on your goals.
-        </p>
-        <div class="features-grid">
-            <div class="feature-card">
-                <div class="feature-icon">🎯</div>
-                <h3>Stay Accountable</h3>
-                <p>Every trade logged is a data point. Build the habit of reviewing your performance and identifying what's really working.</p>
+        <!-- ── Also included ────────────────────────────────────────────────── -->
+        <section id="more" class="block">
+            <div class="wrap">
+                <h2>Everything else a review needs.</h2>
+                <div class="three-col">
+                    <div>
+                        <h3>Calendar</h3>
+                        <p>Every trading day on a monthly grid, coloured by result, so streaks and bad weeks are obvious.</p>
+                    </div>
+                    <div>
+                        <h3>Goals</h3>
+                        <p>Set targets for profit, win rate, consistency or max drawdown and track them against your real numbers.</p>
+                    </div>
+                    <div>
+                        <h3>Import &amp; reports</h3>
+                        <p>Bring trades in from CSV, export them back out, and download performance and monthly reports.</p>
+                    </div>
+                </div>
             </div>
-            <div class="feature-card">
-                <div class="feature-icon">🧠</div>
-                <h3>Understand Your Edge</h3>
-                <p>Deep analytics reveal your best strategies, best days, and the emotional states behind your biggest wins and losses.</p>
-            </div>
-            <div class="feature-card">
-                <div class="feature-icon">📈</div>
-                <h3>Grow Consistently</h3>
-                <p>Set goals, track progress, and use real data to make smarter decisions — not gut feeling.</p>
-            </div>
-        </div>
-    </section>
+        </section>
 
-    <!-- ── Footer ───────────────────────────────────────────────────────────────
-         id="contact" is the anchor for the nav "Contact" link.
-         Contains copyright, legal page links, and the support email address. -->
+        <!-- ── Closing CTA ──────────────────────────────────────────────────── -->
+        <section class="closing">
+            <div class="wrap">
+                <h2>Your next fifty trades are data. Keep it.</h2>
+                <p>For day traders, swing traders and long-term investors who would rather know than guess.</p>
+                <a href="/register" class="btn btn-lg">Start your journal<span class="arr" aria-hidden="true">→</span></a>
+            </div>
+        </section>
+    </main>
+
     <footer id="contact">
-        <p>&copy; 2026 Trade Notion. All rights reserved.</p>
-        <p style="margin-top:0.75rem;">
-            <a href="/terms.html">Terms of Service</a>
-            &nbsp;·&nbsp;
-            <a href="/privacy.html">Privacy Policy</a>
-            &nbsp;·&nbsp;
-            <a href="mailto:support@tradenotion.com">support@tradenotion.com</a>
-        </p>
+        <div class="wrap foot-inner">
+            <span>&copy; 2026 Trade Notion</span>
+            <div class="foot-links">
+                <a href="/terms">Terms</a>
+                <a href="/privacy">Privacy</a>
+                <a href="mailto:support@tradenotion.com">support@tradenotion.com</a>
+            </div>
+        </div>
     </footer>
 
 </body>

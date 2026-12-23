@@ -1,0 +1,270 @@
+/*
+ * auth.css — shared layout for login.html and register.html (on top of theme.css)
+ * Two panes on wide screens: the form, and a quiet Notion sheet on the right.
+ */
+body { min-height: 100vh; display: flex; flex-direction: column; }
+
+.nav-inner { justify-content: space-between; }
+.nav-auth { font-size: 0.9rem; color: var(--muted); gap: 0.4rem; }
+
+/* Two panes on wide screens: the form, and a quiet checklist on a slightly darker sheet */
+.auth {
+    flex: 1;
+    display: grid;
+    grid-template-columns: 1fr 1fr;
+}
+.auth-main { display: flex; align-items: center; justify-content: center; padding: 4rem 1.5rem; }
+.auth-side {
+    background: var(--side);
+    border-left: 1px solid var(--line);
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    padding: 4rem 3rem;
+}
+
+.form-col { width: 100%; max-width: 360px; }
+.eyebrow { font-family: var(--mono); font-size: 0.8rem; color: var(--muted); margin-bottom: 1rem; }
+h1 { font-size: 2.25rem; letter-spacing: -0.035em; line-height: 1.1; font-weight: 700; }
+.lede { margin-top: 0.6rem; color: var(--muted); }
+
+/* Error banner — Notion's red callout */
+.alert {
+    display: none;
+    gap: 0.6rem;
+    align-items: flex-start;
+    margin-top: 1.75rem;
+    padding: 0.7rem 0.85rem;
+    background: #fdebec;
+    color: #5d1715;
+    border-radius: 6px;
+    font-size: 0.875rem;
+}
+.alert.show { display: flex; animation: nudge 0.3s ease; }
+.alert-mark { font-family: var(--mono); font-weight: 500; }
+@keyframes nudge { 0%, 100% { transform: translateX(0); } 30% { transform: translateX(-4px); } 60% { transform: translateX(3px); } }
+
+form { margin-top: 1.75rem; }
+.field + .field { margin-top: 0.6rem; }   /* the hint line below each field already reserves space */
+.field label { display: block; font-size: 0.85rem; font-weight: 500; margin-bottom: 0.35rem; }
+.label-row { display: flex; justify-content: space-between; align-items: baseline; gap: 1rem; }
+.forgot { font-size: 0.8rem; color: var(--muted); text-decoration: none; }
+.forgot:hover { color: var(--ink); text-decoration: underline; text-underline-offset: 3px; }
+.done-note { font-size: 0.95rem; color: var(--ink); line-height: 1.6; }
+.done-note small { display: block; margin-top: 0.6rem; color: var(--muted); font-size: 0.85rem; }
+.control { position: relative; }
+.field input {
+    width: 100%;
+    font: inherit;
+    font-size: 0.95rem;
+    color: var(--ink);
+    background: var(--surface);
+    border: 1px solid var(--field);
+    border-radius: 6px;
+    padding: 0.6rem 0.75rem;
+    transition: border-color 0.15s, box-shadow 0.15s;
+}
+.field input::placeholder { color: var(--faint); }
+.field input:hover { border-color: var(--faint); }
+.field input:focus { outline: none; border-color: var(--ink); box-shadow: 0 0 0 3px rgba(55, 53, 47, 0.1); }
+.field input[aria-invalid="true"] { border-color: var(--loss); }
+.field input[aria-invalid="true"]:focus { box-shadow: 0 0 0 3px rgba(196, 64, 47, 0.12); }
+#password { padding-right: 4rem; }
+
+/* Show / Hide sits inside the password box */
+.reveal {
+    position: absolute;
+    top: 50%;
+    right: 0.4rem;
+    transform: translateY(-50%);
+    font-family: var(--mono);
+    font-size: 0.75rem;
+    color: var(--muted);
+    background: none;
+    border: 0;
+    border-radius: 4px;
+    padding: 0.25rem 0.45rem;
+    cursor: pointer;
+    transition: background 0.15s, color 0.15s;
+}
+.reveal:hover { background: var(--hover); color: var(--ink); }
+.reveal:focus-visible { outline: 2px solid var(--ink); outline-offset: 1px; }
+
+.hint { min-height: 1.2rem; margin-top: 0.3rem; font-size: 0.8rem; color: var(--loss); }
+.hint.caps { color: #8a5a14; }
+
+.submit { width: 100%; margin-top: 1.4rem; border: 0; cursor: pointer; font: inherit; font-weight: 500; text-align: center; }
+.submit:disabled { cursor: progress; background: #57554f; box-shadow: none; transform: none; }
+.spinner {
+    display: none;
+    width: 0.85rem; height: 0.85rem;
+    margin-right: 0.5rem;
+    border: 2px solid rgba(255, 255, 255, 0.35);
+    border-top-color: #fff;
+    border-radius: 50%;
+    vertical-align: -2px;
+    animation: spin 0.7s linear infinite;
+}
+.submit.busy .spinner { display: inline-block; }
+.submit.busy .arr { display: none; }
+@keyframes spin { to { transform: rotate(360deg); } }
+
+.session-note { margin-top: 0.9rem; font-size: 0.8rem; color: var(--muted); text-align: center; }
+.switch { margin-top: 2.25rem; padding-top: 1.25rem; border-top: 1px solid var(--line); font-size: 0.9rem; color: var(--muted); }
+.switch a { color: var(--ink); font-weight: 500; }
+
+/* ── Side checklist — Notion to-dos you can tick (pure CSS, real checkboxes) ── */
+.sheet { width: 100%; max-width: 380px; }
+.sheet-crumb { font-family: var(--mono); font-size: 0.75rem; color: var(--faint); }
+.sheet h2 { font-size: 1.5rem; letter-spacing: -0.02em; margin: 0.4rem 0 1.25rem; }
+.todos { list-style: none; }
+.todo label {
+    display: grid;
+    grid-template-columns: 1.1rem 1fr auto;
+    gap: 0.7rem;
+    align-items: center;
+    padding: 0.55rem 0.5rem;
+    margin: 0 -0.5rem;
+    border-radius: 4px;
+    cursor: pointer;
+    font-size: 0.95rem;
+    transition: background 0.12s;
+}
+.todo label:hover { background: rgba(55, 53, 47, 0.06); }
+.todo input { position: absolute; opacity: 0; pointer-events: none; }
+.box {
+    width: 1rem; height: 1rem;
+    border: 1.5px solid var(--ink);
+    border-radius: 3px;
+    display: grid;
+    place-items: center;
+    transition: background 0.15s;
+}
+.box::after {
+    content: '';
+    width: 0.3rem; height: 0.55rem;
+    border: solid #fff;
+    border-width: 0 2px 2px 0;
+    transform: rotate(45deg) scale(0);
+    margin-top: -2px;
+    transition: transform 0.15s ease;
+}
+.todo input:checked + label .box { background: #2383e2; border-color: #2383e2; }
+.todo input:checked + label .box::after { transform: rotate(45deg) scale(1); }
+.todo input:checked + label .text { color: var(--faint); text-decoration: line-through; }
+.todo input:focus-visible + label { box-shadow: 0 0 0 2px var(--ink); }
+.text { transition: color 0.15s; }
+.todo .tag { opacity: 0; transition: opacity 0.15s; }
+.todo label:hover .tag, .todo input:focus-visible + label .tag, .todo input:checked + label .tag { opacity: 1; }
+.sheet-foot { margin-top: 1.25rem; font-size: 0.85rem; color: var(--muted); }
+
+footer { border-top: 1px solid var(--line); padding: 1.25rem 0; }
+
+@media (max-width: 900px) {
+    .auth { grid-template-columns: 1fr; }
+    .auth-side { display: none; }
+    .hide-sm { display: none; }
+    .auth-main { align-items: flex-start; padding-top: 3.5rem; }
+}
+
+/* ════════════════════════════════════════════════════════════════════════
+   Register page additions
+   ════════════════════════════════════════════════════════════════════════ */
+
+/* Password strength: four segments fill as rules are met; the rule list ticks live */
+.strength { display: grid; grid-template-columns: repeat(4, 1fr); gap: 4px; margin-top: 0.55rem; }
+.strength i { height: 4px; border-radius: 2px; background: var(--line); transition: background 0.2s; }
+.strength[data-score="1"] i:nth-child(-n+1),
+.strength[data-score="2"] i:nth-child(-n+2) { background: #e08b7c; }
+.strength[data-score="3"] i:nth-child(-n+3) { background: #dfab01; }
+.strength[data-score="4"] i { background: #6aa77f; }
+.rules { list-style: none; display: grid; grid-template-columns: 1fr 1fr; gap: 0.2rem 1rem; margin-top: 0.55rem; font-size: 0.8rem; color: var(--muted); }
+.rules li { display: flex; align-items: center; gap: 0.4rem; transition: color 0.15s; }
+.rules li::before {
+    content: '';
+    width: 0.8rem; height: 0.8rem;
+    border-radius: 50%;
+    border: 1.5px solid #cfcdc9;
+    flex: none;
+    transition: background 0.15s, border-color 0.15s;
+}
+.rules li.ok { color: var(--ink); }
+.rules li.ok::before { background: var(--win) url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 12 12'%3E%3Cpath d='M3 6.2l2 2 4-4.4' fill='none' stroke='white' stroke-width='1.6' stroke-linecap='round' stroke-linejoin='round'/%3E%3C/svg%3E") center / 100% no-repeat; border-color: var(--win); }
+.rules .req { font-family: var(--mono); font-size: 0.7rem; color: var(--faint); }
+.hint.ok { color: var(--win); }
+
+/* Experience: one choice, shown as Notion-style select options */
+.seg { display: grid; grid-template-columns: repeat(4, 1fr); gap: 0.4rem; border: 0; }
+.seg legend { font-size: 0.85rem; font-weight: 500; margin-bottom: 0.35rem; }
+.seg input { position: absolute; opacity: 0; pointer-events: none; }
+.seg label {
+    display: block;
+    text-align: center;
+    padding: 0.45rem 0.25rem;
+    border: 1px solid var(--field);
+    border-radius: 6px;
+    background: var(--surface);
+    cursor: pointer;
+    font-size: 0.85rem;
+    line-height: 1.3;
+    transition: border-color 0.15s, background 0.15s, box-shadow 0.15s;
+}
+.seg label small { display: block; font-family: var(--mono); font-size: 0.7rem; color: var(--faint); }
+.seg label:hover { border-color: var(--faint); background: var(--row); }
+.seg input:checked + label { border-color: var(--ink); box-shadow: inset 0 0 0 1px var(--ink); }
+.seg input:checked + label small { color: var(--muted); }
+.seg input:focus-visible + label { box-shadow: 0 0 0 3px rgba(55, 53, 47, 0.15); border-color: var(--ink); }
+.seg[aria-invalid="true"] label { border-color: var(--loss); }
+
+/* Terms agreement — same checkbox as the to-dos */
+.agree { margin-top: 0.4rem; }
+.agree input { position: absolute; opacity: 0; pointer-events: none; }
+.agree label { display: grid; grid-template-columns: 1.1rem 1fr; gap: 0.6rem; align-items: start; font-size: 0.875rem; color: var(--muted); cursor: pointer; }
+.agree .box { margin-top: 0.2rem; }
+.agree input:checked + label .box { background: #2383e2; border-color: #2383e2; }
+.agree input:checked + label .box::after { transform: rotate(45deg) scale(1); }
+.agree input:focus-visible + label .box { box-shadow: 0 0 0 3px rgba(55, 53, 47, 0.15); }
+.agree input[aria-invalid="true"] + label .box { border-color: var(--loss); }
+.agree a { color: var(--ink); }
+
+/* Right sheet on register: numbered first steps */
+.steps { list-style: none; counter-reset: step; }
+.steps li {
+    counter-increment: step;
+    display: grid;
+    grid-template-columns: 1.75rem 1fr;
+    gap: 0.5rem 0.75rem;
+    padding: 0.8rem 0.5rem;
+    margin: 0 -0.5rem;
+    border-radius: 6px;
+    transition: background 0.12s;
+}
+.steps li:hover { background: rgba(55, 53, 47, 0.06); }
+.steps li::before {
+    content: counter(step);
+    grid-row: span 2;
+    width: 1.6rem; height: 1.6rem;
+    border-radius: 50%;
+    border: 1px solid #d6d5d1;
+    background: var(--surface);
+    display: grid;
+    place-items: center;
+    font-family: var(--mono);
+    font-size: 0.75rem;
+    color: var(--muted);
+    transition: border-color 0.15s, color 0.15s;
+}
+.steps li:hover::before { border-color: var(--ink); color: var(--ink); }
+.steps .step-title { font-weight: 500; display: flex; align-items: center; gap: 0.5rem; flex-wrap: wrap; }
+.steps .step-text { font-size: 0.875rem; color: var(--muted); }
+
+@media (max-width: 900px) {
+    .seg { grid-template-columns: 1fr 1fr; }
+}
+@media (max-width: 480px) {
+    .rules { grid-template-columns: 1fr; }
+}
+
+/* Visually hidden radios/checkboxes stay inside their own row (otherwise they can push the page wider) */
+.seg, .agree, .todo { position: relative; }
+.seg input, .agree input, .todo input { top: 0; left: 0; width: 1px; height: 1px; }

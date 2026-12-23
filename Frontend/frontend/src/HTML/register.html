@@ -3,351 +3,134 @@
 <head>
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
-    <title>Sign Up - Trade Notion</title>
+    <link rel="icon" href="/favicon.svg" type="image/svg+xml">
+    <title>Create your account - Trade Notion</title>
 
     <!--
-        register.html — New user registration page
-        ==========================================
-        Collects: full name, email, password (+ confirm), trading experience.
-        On submit, sends a POST to /api/auth/register.
-        On success, shows a green banner and redirects to /login.html after 2 s.
-
-        Client-side validation:
-          • Password must be at least 8 characters (HTML5 minlength + JS check)
-          • Passwords must match (JS check before the API call)
-          • Terms checkbox must be ticked (HTML5 required)
-
-        Password strength meter:
-          A coloured bar beneath the password field gives visual feedback as
-          the user types.  Strength is calculated by checking for length ≥ 8,
-          mixed case, digits, and special characters.
+        register.html — served at GET /register
+        Styles: /css/theme.css + /css/auth.css (shared with login.html).
+        Logic: /js/register.js (external: Helmet's CSP blocks inline scripts).
+        The API returns a JWT on sign-up, so a new user goes straight to /dashboard.
+        method="post" keeps passwords out of the URL if the script ever fails to load.
     -->
 
-    <style>
-        * { margin: 0; padding: 0; box-sizing: border-box; }
-
-        /* Same full-viewport gradient background as login.html */
-        body {
-            font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, Oxygen, Ubuntu, Cantarell, sans-serif;
-            background: linear-gradient(135deg, #667eea 0%, #764ba2 100%);
-            min-height: 100vh;
-            display: flex;
-            justify-content: center;
-            align-items: center;
-            padding: 2rem;
-        }
-
-        /* ── Registration card ────────────────────────────────────────────────
-           White rounded card, slightly narrower than a desktop viewport. */
-        .register-container {
-            background: white;
-            padding: 3rem;
-            border-radius: 15px;
-            box-shadow: 0 20px 60px rgba(0,0,0,0.3);
-            width: 100%;
-            max-width: 450px;
-        }
-
-        /* App name and subtitle at the top of the card */
-        .logo { text-align: center; margin-bottom: 2rem; }
-        .logo h1 { color: #4F46E5; font-size: 2rem; margin-bottom: 0.5rem; }
-        .logo p  { color: #6b7280; font-size: 0.95rem; }
-
-        /* Spacing wrapper for each label + input pair */
-        .form-group { margin-bottom: 1.5rem; }
-
-        label {
-            display: block;
-            margin-bottom: 0.5rem;
-            color: #374151;
-            font-weight: 500;
-        }
-
-        /* inputs and selects share the same appearance */
-        input, select {
-            width: 100%;
-            padding: 0.875rem;
-            border: 2px solid #e5e7eb;
-            border-radius: 8px;
-            font-size: 1rem;
-            transition: border-color 0.3s;
-        }
-
-        input:focus, select:focus {
-            outline: none;
-            border-color: #4F46E5;
-        }
-
-        /* ── Password strength indicator ──────────────────────────────────────
-           A thin bar below the password field.  JavaScript adds one of three
-           colour classes (weak / medium / strong) based on complexity checks.
-           overflow: hidden clips the coloured fill bar to the container. */
-        .password-strength {
-            margin-top: 0.5rem;
-            height: 4px;
-            background: #e5e7eb;
-            border-radius: 2px;
-            overflow: hidden;
-        }
-
-        /* The inner bar that grows and changes colour as the user types */
-        .password-strength-bar { height: 100%; width: 0; transition: all 0.3s; }
-
-        /* Red at 1/3 width — password is too simple */
-        .strength-weak   { background: #ef4444; width: 33%; }
-        /* Amber at 2/3 width — getting better but still improvable */
-        .strength-medium { background: #f59e0b; width: 66%; }
-        /* Green at full width — password meets all complexity criteria */
-        .strength-strong { background: #10b981; width: 100%; }
-
-        /* ── Terms checkbox row ───────────────────────────────────────────────
-           Flexbox aligns the checkbox and label text horizontally.
-           The checkbox itself keeps its natural width (not stretched). */
-        .terms {
-            display: flex;
-            align-items: flex-start;
-            gap: 0.5rem;
-            margin-bottom: 1.5rem;
-            font-size: 0.9rem;
-        }
-
-        .terms input[type="checkbox"] { width: auto; margin-top: 0.2rem; }
-        .terms label { margin-bottom: 0; font-weight: 400; }
-        .terms a { color: #4F46E5; text-decoration: none; }
-        .terms a:hover { text-decoration: underline; }
-
-        /* ── Register button ──────────────────────────────────────────────────
-           Disabled state turns the button grey to signal it's not clickable
-           while the API request is in flight. */
-        .btn-register {
-            width: 100%;
-            padding: 1rem;
-            background: #4F46E5;
-            color: white;
-            border: none;
-            border-radius: 8px;
-            font-size: 1rem;
-            font-weight: 600;
-            cursor: pointer;
-            transition: background 0.3s;
-        }
-
-        .btn-register:hover    { background: #4338CA; }
-        .btn-register:disabled { background: #9ca3af; cursor: not-allowed; }
-
-        /* Login link for users who already have an account */
-        .login-link { text-align: center; color: #6b7280; margin-top: 1.5rem; }
-        .login-link a { color: #4F46E5; text-decoration: none; font-weight: 600; }
-        .login-link a:hover { text-decoration: underline; }
-
-        /* Small "← Back to Home" link at the bottom of the card */
-        .back-home { text-align: center; margin-top: 1rem; }
-        .back-home a { color: #6b7280; text-decoration: none; font-size: 0.9rem; }
-        .back-home a:hover { color: #4F46E5; }
-
-        /* ── Status banners ───────────────────────────────────────────────────
-           Both hidden by default.  JavaScript shows the appropriate one after
-           the API call completes.
-           Error = red background, success = green background. */
-        .error-message, .success-message {
-            padding: 0.75rem;
-            border-radius: 8px;
-            margin-bottom: 1rem;
-            display: none;
-        }
-
-        .error-message   { background: #fee2e2; color: #dc2626; }
-        .success-message { background: #d1fae5; color: #059669; }
-    </style>
+    <link rel="preconnect" href="https://fonts.googleapis.com">
+    <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+    <link href="https://fonts.googleapis.com/css2?family=DM+Mono:wght@400;500&family=DM+Sans:opsz,wght@9..40,400;9..40,500;9..40,600;9..40,700&display=swap" rel="stylesheet">
+    <link rel="stylesheet" href="/css/theme.css">
+    <link rel="stylesheet" href="/css/auth.css">
 </head>
 <body>
 
-    <div class="register-container">
-
-        <div class="logo">
-            <h1>Trade Notion</h1>
-            <p>Create your account and start trading smarter</p>
+    <nav aria-label="Main">
+        <div class="wrap nav-inner">
+            <a href="/" class="logo">trade notion</a>
+            <div class="nav-auth"><span class="hide-sm">Have an account?</span> <a href="/login" class="link-quiet" style="color:var(--ink)">Log in</a></div>
         </div>
+    </nav>
 
-        <!-- Status banners — only one is shown at a time -->
-        <div id="errorMessage"   class="error-message"></div>
-        <div id="successMessage" class="success-message"></div>
+    <main class="auth">
+        <section class="auth-main">
+            <div class="form-col">
+                <p class="eyebrow">Create account</p>
+                <h1>Start your journal.</h1>
+                <p class="lede">Takes a minute. You can log your first trade right after.</p>
 
-        <form id="registerForm">
-
-            <!-- Full name — used as the display name across the app -->
-            <div class="form-group">
-                <label for="fullName">Full Name</label>
-                <input type="text" id="fullName" name="fullName" placeholder="John Doe" required>
-            </div>
-
-            <!-- Email — becomes the unique login identifier -->
-            <div class="form-group">
-                <label for="email">Email Address</label>
-                <input type="email" id="email" name="email" placeholder="you@example.com" required>
-            </div>
-
-            <!-- Password with strength indicator bar below it -->
-            <div class="form-group">
-                <label for="password">Password</label>
-                <input type="password" id="password" name="password"
-                       placeholder="Create a strong password" required minlength="8">
-                <!-- Strength bar — JavaScript updates the class on each keystroke -->
-                <div class="password-strength">
-                    <div id="strengthBar" class="password-strength-bar"></div>
+                <div id="alert" class="alert" role="alert" aria-live="assertive">
+                    <span class="alert-mark" aria-hidden="true">!</span>
+                    <span id="alertText"></span>
                 </div>
+
+                <form id="registerForm" method="post" novalidate>
+                    <div class="field">
+                        <label for="fullName">Name</label>
+                        <input type="text" id="fullName" name="name" placeholder="How you'd like to be addressed"
+                               autocomplete="name" autofocus required aria-describedby="nameHint">
+                        <div id="nameHint" class="hint" aria-live="polite"></div>
+                    </div>
+
+                    <div class="field">
+                        <label for="email">Email</label>
+                        <input type="email" id="email" name="email" placeholder="you@example.com"
+                               autocomplete="email" required aria-describedby="emailHint">
+                        <div id="emailHint" class="hint" aria-live="polite"></div>
+                    </div>
+
+                    <div class="field">
+                        <label for="password">Password</label>
+                        <div class="control">
+                            <input type="password" id="password" name="password" placeholder="At least 8 characters"
+                                   autocomplete="new-password" required minlength="8" aria-describedby="rules passwordHint">
+                            <button type="button" class="reveal" id="reveal" aria-pressed="false" aria-controls="password">Show</button>
+                        </div>
+                        <div class="strength" id="strength" data-score="0" aria-hidden="true"><i></i><i></i><i></i><i></i></div>
+                        <ul class="rules" id="rules" aria-label="Password rules">
+                            <li data-rule="length">8+ characters <span class="req">required</span></li>
+                            <li data-rule="case">Upper and lower case</li>
+                            <li data-rule="digit">A number</li>
+                            <li data-rule="symbol">A symbol</li>
+                        </ul>
+                        <div id="passwordHint" class="hint" aria-live="polite"></div>
+                    </div>
+
+                    <div class="field">
+                        <label for="confirmPassword">Confirm password</label>
+                        <input type="password" id="confirmPassword" name="confirmPassword" placeholder="Type it again"
+                               autocomplete="new-password" required aria-describedby="confirmHint">
+                        <div id="confirmHint" class="hint" aria-live="polite"></div>
+                    </div>
+
+                    <div class="field">
+                        <fieldset class="seg" id="experience" aria-describedby="experienceHint">
+                            <legend>Trading experience</legend>
+                            <input type="radio" name="tradingExperience" id="xp1" value="beginner"><label for="xp1">Beginner<small>0–1 yr</small></label>
+                            <input type="radio" name="tradingExperience" id="xp2" value="intermediate"><label for="xp2">Intermediate<small>1–3 yrs</small></label>
+                            <input type="radio" name="tradingExperience" id="xp3" value="advanced"><label for="xp3">Advanced<small>3–5 yrs</small></label>
+                            <input type="radio" name="tradingExperience" id="xp4" value="expert"><label for="xp4">Expert<small>5+ yrs</small></label>
+                        </fieldset>
+                        <div id="experienceHint" class="hint" aria-live="polite"></div>
+                    </div>
+
+                    <div class="agree">
+                        <input type="checkbox" id="terms" name="terms" required aria-describedby="termsHint">
+                        <label for="terms"><span class="box"></span><span>I agree to the <a href="/terms" target="_blank" rel="noopener">Terms of Service</a> and <a href="/privacy" target="_blank" rel="noopener">Privacy Policy</a></span></label>
+                        <div id="termsHint" class="hint" aria-live="polite"></div>
+                    </div>
+
+                    <button type="submit" class="btn btn-lg submit" id="submit">
+                        <span class="spinner" aria-hidden="true"></span><span class="label">Create account</span><span class="arr" aria-hidden="true">→</span>
+                    </button>
+                </form>
+
+                <p class="switch">Already have an account? <a href="/login">Log in</a></p>
             </div>
+        </section>
 
-            <!-- Confirmation field — must match the password field exactly -->
-            <div class="form-group">
-                <label for="confirmPassword">Confirm Password</label>
-                <input type="password" id="confirmPassword" name="confirmPassword"
-                       placeholder="Re-enter your password" required>
+        <!-- Each step is a real feature, available as soon as the account exists -->
+        <aside class="auth-side" aria-label="What you can do first">
+            <div class="sheet">
+                <div class="sheet-crumb">Journal / Getting started</div>
+                <h2>Your first day</h2>
+                <ol class="steps">
+                    <li><span class="step-title">Log your first trade <span class="tag t-blue">New trade</span></span><span class="step-text">Symbol, side, prices, and how you felt going in.</span></li>
+                    <li><span class="step-title">Bring in past trades <span class="tag t-gray">CSV import</span></span><span class="step-text">Import your history so the analytics start with real data.</span></li>
+                    <li><span class="step-title">Set a goal for the month <span class="tag t-green">Goals</span></span><span class="step-text">Profit, win rate, consistency or max drawdown.</span></li>
+                </ol>
+                <p class="sheet-foot">Your trades are private to your account. Export or delete them whenever you like.</p>
             </div>
+        </aside>
+    </main>
 
-            <!-- Trading experience — stored on the User document, used for analytics context -->
-            <div class="form-group">
-                <label for="tradingExperience">Trading Experience</label>
-                <select id="tradingExperience" name="tradingExperience" required>
-                    <option value="">Select your experience level</option>
-                    <option value="beginner">Beginner (0-1 year)</option>
-                    <option value="intermediate">Intermediate (1-3 years)</option>
-                    <option value="advanced">Advanced (3-5 years)</option>
-                    <option value="expert">Expert (5+ years)</option>
-                </select>
+    <footer>
+        <div class="wrap foot-inner">
+            <span>&copy; 2026 Trade Notion</span>
+            <div class="foot-links">
+                <a href="/terms">Terms</a>
+                <a href="/privacy">Privacy</a>
             </div>
-
-            <!-- Terms checkbox — required so the form won't submit without it -->
-            <div class="terms">
-                <input type="checkbox" id="terms" name="terms" required>
-                <label for="terms">
-                    I agree to the
-                    <a href="/terms.html"   target="_blank">Terms of Service</a> and
-                    <a href="/privacy.html" target="_blank">Privacy Policy</a>
-                </label>
-            </div>
-
-            <button type="submit" class="btn-register">Create Account</button>
-        </form>
-
-        <div class="Login-link">
-            Already have an account? <a href="/login.html">Login</a>
         </div>
+    </footer>
 
-        <div class="back-home">
-            <a href="/home.html">← Back to Home</a>
-        </div>
-    </div>
-
-    <script>
-        /*
-         * Password strength meter
-         * ──────────────────────────────────────────────────────────────────────
-         * Runs on every keypress in the password field.
-         * Adds one "strength point" for each complexity criterion met:
-         *   1. Length ≥ 8
-         *   2. Mixed case (at least one lower AND one upper)
-         *   3. Contains a digit
-         *   4. Contains a special character (not a-z, A-Z, 0-9)
-         *
-         * 1-2 points → weak (red bar)
-         * 3 points   → medium (amber bar)
-         * 4 points   → strong (green bar)
-         */
-        const passwordInput = document.getElementById('password');
-        const strengthBar   = document.getElementById('strengthBar');
-
-        passwordInput.addEventListener('input', () => {
-            const password = passwordInput.value;
-            let strength   = 0;
-
-            if (password.length >= 8)                                          strength++;
-            if (password.match(/[a-z]/) && password.match(/[A-Z]/))           strength++;
-            if (password.match(/[0-9]/))                                       strength++;
-            if (password.match(/[^a-zA-Z0-9]/))                               strength++;
-
-            // Reset to no class then apply the appropriate strength class
-            strengthBar.className = 'password-strength-bar';
-            if (strength <= 2)      strengthBar.classList.add('strength-weak');
-            else if (strength === 3) strengthBar.classList.add('strength-medium');
-            else                    strengthBar.classList.add('strength-strong');
-        });
-
-        /*
-         * Registration form submission handler
-         * ──────────────────────────────────────────────────────────────────────
-         * Client-side validation runs first (password match + length).
-         * If validation passes, the data is sent to /api/auth/register.
-         * On success, shows a green banner and redirects to login after 2 s.
-         */
-        document.getElementById('registerForm').addEventListener('submit', async (e) => {
-            e.preventDefault(); // Prevent default browser form POST
-
-            const btn              = document.querySelector('.btn-register');
-            const fullName         = document.getElementById('fullName').value;
-            const email            = document.getElementById('email').value;
-            const password         = document.getElementById('password').value;
-            const confirmPassword  = document.getElementById('confirmPassword').value;
-            const tradingExperience = document.getElementById('tradingExperience').value;
-            const errorMessage     = document.getElementById('errorMessage');
-            const successMessage   = document.getElementById('successMessage');
-
-            // Hide any previously shown messages before this attempt
-            errorMessage.style.display  = 'none';
-            successMessage.style.display = 'none';
-
-            // ── Client-side validation ──────────────────────────────────────
-            // Check passwords match before hitting the API — saves a round-trip
-            if (password !== confirmPassword) {
-                errorMessage.textContent   = 'Passwords do not match!';
-                errorMessage.style.display = 'block';
-                return; // Stop here — don't call the API
-            }
-
-            // Enforce minimum length (the HTML minlength attribute also does this,
-            // but this check ensures the error appears in our styled banner)
-            if (password.length < 8) {
-                errorMessage.textContent   = 'Password must be at least 8 characters.';
-                errorMessage.style.display = 'block';
-                return;
-            }
-
-            // Disable the button and show a loading label while waiting for the API
-            btn.disabled    = true;
-            btn.textContent = 'Creating account…';
-
-            try {
-                // Send registration data as JSON to the API
-                const response = await fetch('/api/auth/register', {
-                    method:  'POST',
-                    headers: { 'Content-Type': 'application/json' },
-                    body:    JSON.stringify({ name: fullName, email, password, tradingExperience })
-                });
-
-                const data = await response.json();
-
-                if (response.ok) {
-                    // ── Success ───────────────────────────────────────────────
-                    successMessage.textContent   = 'Account created successfully! Redirecting to login...';
-                    successMessage.style.display = 'block';
-                    btn.textContent = 'Redirecting…';
-                    // Redirect to login after 2 seconds so the user can read the success message
-                    setTimeout(() => { window.location.href = '/login.html'; }, 2000);
-                } else {
-                    // ── API error (email taken, validation failure, etc.) ──────
-                    errorMessage.textContent   = data.message || 'Registration failed. Please try again.';
-                    errorMessage.style.display = 'block';
-                    btn.disabled    = false;
-                    btn.textContent = 'Create Account';
-                }
-            } catch (error) {
-                // ── Network error ─────────────────────────────────────────────
-                errorMessage.textContent   = 'An error occurred. Please try again.';
-                errorMessage.style.display = 'block';
-                btn.disabled    = false;
-                btn.textContent = 'Create Account';
-            }
-        });
-    </script>
+    <script src="/js/register.js"></script>
 </body>
 </html>

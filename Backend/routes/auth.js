@@ -11,7 +11,7 @@
  *   GET  /api/auth/me            — Return the current user's profile
  *   PUT  /api/auth/profile       — Update name, email, bio, trading experience
  *   PUT  /api/auth/password      — Change password (requires current password)
- *   PUT  /api/auth/preferences   — Update currency, date format, timezone, dark mode
+ *   PUT  /api/auth/preferences   — Update currency, dark mode
  *   PUT  /api/auth/notifications — Toggle email/reminder/summary notification switches
  *   DELETE /api/auth/account     — Permanently delete the account and all associated data
  *
@@ -22,13 +22,16 @@
 const express                        = require('express');
 const router                         = express.Router();
 const jwt                            = require('jsonwebtoken');
+const crypto                         = require('crypto');
 const rateLimit                      = require('express-rate-limit');
 const { body, validationResult }     = require('express-validator');
 const User         = require('../models/User');
 const Trade        = require('../models/Trade');
 const Goal         = require('../models/Goal');
 const UserSettings = require('../models/UserSettings');
+const Screenshot   = require('../models/Screenshot');
 const { protect }  = require('../middleware/auth');
+const { sendMail } = require('../utils/mail');
 
 // ── Validation helper ──────────────────────────────────────────────────────────
 // Reads the result of express-validator checks and returns 400 with the first
@@ -95,6 +98,22 @@ const registerLimiter = rateLimit({
   legacyHeaders: false,
 });
 
+// Forgot password: 5 emails per IP per 15 minutes; 10 attempts to use a reset link
+const forgotLimiter = rateLimit({
+  windowMs: 15 * 60 * 1000,
+  max: 5,
+  message: { message: 'Too many reset requests. Please try again in 15 minutes.' },
+  standardHeaders: true,
+  legacyHeaders: false,
+});
+const resetLimiter = rateLimit({
+  windowMs: 15 * 60 * 1000,
+  max: 10,
+  message: { message: 'Too many attempts. Please try again in 15 minutes.' },
+  standardHeaders: true,
+  legacyHeaders: false,
+});
+
 // JWT_SECRET must match the value in middleware/auth.js — both are read from .env.
 const JWT_SECRET = process.env.JWT_SECRET;
 
@@ -103,11 +122,12 @@ const JWT_SECRET = process.env.JWT_SECRET;
  * Signs a new JWT containing the user's MongoDB _id.
  * The token expires in 30 days, after which the user must log in again.
  *
- * @param   {string} userId — The MongoDB ObjectId of the user (_id field).
+ * @param   {object} user — The user document (its _id and tokenVersion go in the token).
  * @returns {string}        — A signed JWT string to send to the client.
  */
-const generateToken = (userId) => {
-  return jwt.sign({ id: userId }, JWT_SECRET, { expiresIn: '30d' });
+const generateToken = (user) => {
+  // v = the account's tokenVersion: changing the password bumps it and ends this token
+  return jwt.sign({ id: user._id, v: user.tokenVersion || 0 }, JWT_SECRET, { expiresIn: '30d' });
 };
 
 // ── POST /api/auth/register ────────────────────────────────────────────────────
@@ -144,7 +164,7 @@ router.post('/register', registerLimiter, registerRules, validate, async (req, r
     });
 
     // Issue a JWT so the client can start making authenticated requests right away
-    const token = generateToken(user._id);
+    const token = generateToken(user);
 
     res.status(201).json({
       success: true,
@@ -206,7 +226,7 @@ router.post('/login', loginLimiter, loginRules, validate, async (req, res) => {
     user.lastLogin = Date.now();
     await user.save();
 
-    const token = generateToken(user._id);
+    const token = generateToken(user);
 
     res.json({
       success: true,
@@ -223,6 +243,71 @@ router.post('/login', loginLimiter, loginRules, validate, async (req, res) => {
     res.status(500).json({ message: 'Error logging in', error: error.message });
   }
 });
+
+// ── Forgot / reset password ────────────────────────────────────────────────────
+const RESET_MINUTES = 30;
+const hashToken = (t) => crypto.createHash('sha256').update(t).digest('hex');
+// Links always point at APP_URL, never at the request's Host header, which a caller controls
+const appUrl = () => (process.env.APP_URL || `http://localhost:${process.env.PORT || 5000}`).replace(/\/+$/, '');
+
+/**
+ * POST /api/auth/forgot-password   { email }
+ * Emails a one-time link (valid 30 minutes) if the account exists. The answer is the
+ * same either way, and the email is sent in the background, so the response doesn't
+ * reveal which addresses have accounts.
+ */
+router.post('/forgot-password', forgotLimiter, loginRules[0], validate, async (req, res) => {
+  const generic = { success: true, message: `If that email has an account, a reset link is on its way. It works for ${RESET_MINUTES} minutes.` };
+  try {
+    const user = await User.findOne({ email: req.body.email });
+    if (!user) return res.json(generic);
+
+    const token = crypto.randomBytes(32).toString('hex');
+    user.resetPasswordHash = hashToken(token);
+    user.resetPasswordExpires = Date.now() + RESET_MINUTES * 60 * 1000;
+    await user.save();
+
+    // The token goes in the #fragment: browsers never send it to a server or put it in logs
+    const link = `${appUrl()}/reset-password#token=${token}`;
+    sendMail({
+      to: user.email,
+      subject: 'Reset your Trade Notion password',
+      text: `Hi ${user.name},\n\nSomeone (hopefully you) asked to reset the password for your Trade Notion account.\n\nChoose a new password here:\n${link}\n\nThe link works once, for ${RESET_MINUTES} minutes. If you didn't ask for this, ignore this email: your password stays the same.\n`,
+    }).catch((e) => console.error('Reset email failed:', e.message));
+
+    res.json(generic);
+  } catch (error) {
+    console.error('Forgot password error:', error);
+    res.status(500).json({ message: 'Could not start the reset. Please try again.' });
+  }
+});
+
+/**
+ * POST /api/auth/reset-password   { token, password }
+ * Sets a new password with the emailed token. The token works once; every existing
+ * session is logged out (the password change moves passwordChangedAt).
+ */
+router.post('/reset-password', resetLimiter,
+  body('token').isString().isLength({ min: 64, max: 64 }).withMessage('This reset link is not valid. Ask for a new one.'),
+  registerRules[2], validate,
+  async (req, res) => {
+    try {
+      const user = await User.findOne({
+        resetPasswordHash: hashToken(req.body.token),
+        resetPasswordExpires: { $gt: Date.now() },
+      });
+      if (!user) return res.status(400).json({ message: 'This reset link has expired or was already used. Ask for a new one.' });
+
+      user.password = req.body.password;
+      user.resetPasswordHash = undefined;
+      user.resetPasswordExpires = undefined;
+      await user.save();
+      res.json({ success: true, message: 'Password updated. Log in with your new password.' });
+    } catch (error) {
+      console.error('Reset password error:', error);
+      res.status(500).json({ message: 'Could not reset the password. Please try again.' });
+    }
+  });
 
 // ── GET /api/auth/me ───────────────────────────────────────────────────────────
 /**
@@ -307,7 +392,8 @@ router.put('/password', protect, async (req, res) => {
     // hook will detect this and hash the new value automatically
     user.password = newPassword;
     await user.save();
-    res.json({ success: true, message: 'Password updated successfully' });
+    // Other sessions are now logged out; this one carries on with a fresh token
+    res.json({ success: true, message: 'Password updated successfully', token: generateToken(user) });
   } catch (error) {
     res.status(400).json({ message: error.message });
   }
@@ -315,20 +401,24 @@ router.put('/password', protect, async (req, res) => {
 
 // ── PUT /api/auth/preferences ──────────────────────────────────────────────────
 /**
- * Replace the user's preferences object with the submitted body.
+ * Update some of the user's preferences.
  *
- * The entire preferences sub-document is replaced in one operation.
- * Valid fields: { currency, dateFormat, timezone, darkMode }
+ * Only the fields sent are changed, so the sidebar's dark-mode toggle can send
+ * { darkMode } alone without resetting the currency. Unknown fields are ignored.
+ * Valid fields: { currency, darkMode }
  *
- * Request body: { currency, dateFormat, timezone, darkMode }
+ * Request body: any of { currency, darkMode }
  * Response: 200 { success, user }
  */
+const PREF_FIELDS = ['currency', 'darkMode'];
 router.put('/preferences', protect, async (req, res) => {
   try {
+    const set = {};
+    for (const k of PREF_FIELDS) if (req.body[k] !== undefined) set[`preferences.${k}`] = req.body[k];
     const user = await User.findByIdAndUpdate(
       req.user._id,
-      { preferences: req.body }, // Replace the whole preferences sub-document
-      { new: true }
+      { $set: set },
+      { new: true, runValidators: true }
     );
     res.json({ success: true, user });
   } catch (error) {
@@ -383,7 +473,8 @@ router.delete('/account', protect, async (req, res) => {
     await Promise.all([
       Trade.deleteMany({ user: userId }),        // All trade journal entries
       Goal.deleteMany({ user: userId }),         // All goals and their milestones
-      UserSettings.deleteMany({ user: userId }), // Custom strategies, tags, fields
+      UserSettings.deleteMany({ user: userId }), // Setups, mistake tags, rules
+      Screenshot.deleteMany({ user: userId }),   // Chart images
       User.findByIdAndDelete(userId),            // The account itself
     ]);
 

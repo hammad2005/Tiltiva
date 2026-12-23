@@ -1,0 +1,99 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <link rel="icon" href="/favicon.svg" type="image/svg+xml">
+    <title>Weekly review - Trade Notion</title>
+
+    <!--
+        review.html — served at GET /review: one trading week (Monday to Sunday) on a page.
+        Net and win rate against the week before, each day, best and worst trade, what
+        worked, what mistakes and broken rules cost, and your own notes from the week.
+        #2026-12-14 in the URL picks the week. Logic: /js/review.js.
+    -->
+
+    <link rel="preconnect" href="https://fonts.googleapis.com">
+    <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+    <link href="https://fonts.googleapis.com/css2?family=DM+Mono:wght@400;500&family=DM+Sans:opsz,wght@9..40,400;9..40,500;9..40,600;9..40,700&display=swap" rel="stylesheet">
+    <script src="/js/theme-init.js"></script>
+    <link rel="stylesheet" href="/css/theme.css">
+    <link rel="stylesheet" href="/css/app.css">
+    <style>
+        .week-nav { display: inline-flex; align-items: center; gap: 0.25rem; }
+        .week-nav .btn-secondary { padding: 0.45rem 0.7rem; }
+        .grid { display: grid; grid-template-columns: minmax(0, 1.35fr) minmax(0, 1fr); gap: 1.25rem; margin-top: 1.25rem; align-items: start; }
+        .col { display: grid; gap: 1.25rem; min-width: 0; }
+
+        /* Day by day */
+        .days { display: grid; gap: 0.15rem; }
+        .dayrow { display: grid; grid-template-columns: 6.5rem 4.5rem minmax(0, 1fr) 6.5rem; align-items: center; gap: 0.75rem; padding: 0.35rem 0; font-size: 0.875rem; }
+        .dayrow .d { color: var(--muted); }
+        .dayrow .n { font-family: var(--mono); font-size: 0.75rem; color: var(--faint); }
+        .dayrow.off { opacity: 0.45; }
+        .bar { position: relative; height: 8px; }
+        .bar::before { content: ''; position: absolute; left: 50%; top: -3px; bottom: -3px; border-left: 1px solid var(--dot); }
+        .bar i { position: absolute; top: 0; height: 100%; border-radius: 3px; }
+        .bar i.pos { left: 50%; background: #6aa77f; }
+        .bar i.neg { right: 50%; background: #e08b7c; }
+
+        /* Lists of links */
+        .lines { display: grid; }
+        .line { display: grid; grid-template-columns: minmax(0, 1fr) auto; align-items: baseline; gap: 0.75rem; padding: 0.5rem 0; border-top: 1px solid var(--line); font-size: 0.875rem; text-decoration: none; color: inherit; }
+        .line:first-child { border-top: 0; }
+        a.line:hover .l { text-decoration: underline; text-underline-offset: 3px; }
+        .line .l { min-width: 0; }
+        .line .s { display: block; font-size: 0.78rem; color: var(--faint); margin-top: 0.05rem; }
+        .k { font-size: 0.75rem; color: var(--faint); text-transform: uppercase; letter-spacing: 0.05em; font-family: var(--mono); margin: 0.9rem 0 0.15rem; }
+        .k:first-child { margin-top: 0; }
+        .quote { padding: 0.6rem 0; border-top: 1px solid var(--line); font-size: 0.875rem; }
+        .quote:first-child { border-top: 0; }
+        .quote a { color: var(--faint); font-size: 0.78rem; text-decoration: none; display: block; margin-top: 0.15rem; }
+        .quote a:hover { color: var(--ink); }
+        .split { display: grid; grid-template-columns: 1fr 1fr; gap: 0.75rem; margin-bottom: 0.25rem; }
+        .split div { border: 1px solid var(--line); border-radius: 6px; padding: 0.6rem 0.75rem; }
+        .split b { display: block; font-family: var(--mono); font-size: 1.05rem; font-weight: 400; }
+        .split span { font-size: 0.78rem; color: var(--faint); }
+        .note { font-size: 0.85rem; color: var(--muted); }
+        .delta { font-size: 0.78rem; }
+
+        @media (max-width: 1000px) { .grid { grid-template-columns: minmax(0, 1fr); } }
+        @media (max-width: 560px) {
+            .dayrow { grid-template-columns: 6rem minmax(0, 1fr) 5.5rem; gap: 0.5rem; }
+            .dayrow .d { white-space: nowrap; }
+            .dayrow .n { display: none; }
+            .split { grid-template-columns: minmax(0, 1fr); }
+        }
+    </style>
+</head>
+<body class="app">
+
+    <aside class="sidebar" id="sidebar" data-page="review"></aside>
+
+    <main class="main">
+        <div class="page">
+            <header class="page-head">
+                <div>
+                    <div class="crumb">Weekly review</div>
+                    <h1 id="title">Loading…</h1>
+                    <p class="sub" id="summary"></p>
+                </div>
+                <div class="page-actions">
+                    <div class="week-nav">
+                        <button class="btn-secondary" data-click="prevWeek" aria-label="Previous week">←</button>
+                        <button class="btn-secondary" data-click="latestWeek">Latest</button>
+                        <button class="btn-secondary" data-click="nextWeek" aria-label="Next week">→</button>
+                    </div>
+                </div>
+            </header>
+
+            <div id="content"><div class="loading-line">Loading your week…</div></div>
+        </div>
+    </main>
+
+    <script src="/js/actions.js"></script>
+    <script src="/js/shell.js"></script>
+    <script src="/js/ui.js"></script>
+    <script src="/js/review.js"></script>
+</body>
+</html>

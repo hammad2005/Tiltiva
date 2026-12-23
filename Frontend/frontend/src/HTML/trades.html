@@ -3,1352 +3,159 @@
 <head>
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
-    <title>Trade Journal - Trade Notion</title>
+    <link rel="icon" href="/favicon.svg" type="image/svg+xml">
+    <title>Journal - Trade Notion</title>
 
     <!--
-        trades.html — Full trade journal page
-        ======================================
-        This is the core data-management page of the app. It lets the user:
-          1. View all their trades in a filterable table
-          2. Edit any trade inline via a modal with 13+ fields
-          3. Delete a single trade or wipe all trades at once
-          4. Export all visible trades to a CSV file (client-side Blob download)
-          5. Import trades from a CSV file (flexible column mapping, BOM-stripping)
-
-        Page layout:
-          - Fixed sidebar (same as all dashboard pages) with nav links
-          - Header bar with page title and action buttons (Add, Import, Sample CSV, Export, Delete All)
-          - Filter bar with Symbol text search, Type, Status, and Date Range dropdowns
-          - Trades table generated dynamically by JavaScript
-          - Edit modal (hidden by default) that opens when clicking "Edit" on a row
-          - CSV info modal (hidden by default) that shows accepted column names
-
-        Data flow:
-          - On load, calls loadTrades() which fetches GET /api/trades with optional query params
-          - Filter controls call loadTrades() whenever they change, re-fetching with new params
-          - The "Edit" button calls openEditModal(id), which pre-populates the modal from the
-            allTrades[] cache (no extra API call needed for the modal itself)
-          - saveEdit() sends a PUT /api/trades/:id request with the updated fields
-          - deleteTrade() sends DELETE /api/trades/:id
-          - deleteAllTrades() sends DELETE /api/trades/all (two confirmation dialogs to prevent accidents)
-          - exportCSV() builds a CSV string from allTrades[] and triggers a browser download
-          - handleCSVImport() reads a local .csv file, maps its columns, and posts each row individually
-
-        Auth:
-          - JWT is read from localStorage on load; if missing, immediately redirects to /login.html
-          - Every API call includes the Authorization: Bearer <token> header
+        trades.html — served at GET /trades: every trade as a Notion-style database view.
+        Shell: /css/app.css + /js/shell.js. Logic: /js/trades.js (loads all trades once,
+        filters in the browser, delete, CSV import/export; editing is on /trade/:id).
     -->
 
+    <link rel="preconnect" href="https://fonts.googleapis.com">
+    <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+    <link href="https://fonts.googleapis.com/css2?family=DM+Mono:wght@400;500&family=DM+Sans:opsz,wght@9..40,400;9..40,500;9..40,600;9..40,700&display=swap" rel="stylesheet">
+    <script src="/js/theme-init.js"></script>
+    <link rel="stylesheet" href="/css/theme.css">
+    <link rel="stylesheet" href="/css/app.css">
     <style>
-        /* Remove default browser margins/padding and use border-box sizing throughout */
-        * {
-            margin: 0;
-            padding: 0;
-            box-sizing: border-box;
-        }
-
-        /* Light grey page background so white cards stand out */
-        body {
-            font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, Oxygen, Ubuntu, Cantarell, sans-serif;
-            background: #f3f4f6;
-        }
-
-        /* ── Sidebar navigation ───────────────────────────────────────────────
-           Fixed dark panel on the left. overflow-y: auto lets it scroll if
-           there are more nav items than vertical space. */
-        .sidebar {
-            position: fixed;
-            left: 0;
-            top: 0;
-            bottom: 0;
-            width: 260px;
-            background: #1f2937;
-            color: white;
-            padding: 2rem 0;
-            overflow-y: auto;
-        }
-
-        /* App brand name shown at the top of the sidebar */
-        .logo {
-            padding: 0 1.5rem;
-            margin-bottom: 2rem;
-        }
-
-        .logo h2 {
-            color: #4F46E5;
-            font-size: 1.5rem;
-        }
-
-        /* Labelled group of nav links (e.g. "Main", "Tools", "Account") */
-        .nav-section {
-            margin-bottom: 2rem;
-        }
-
-        /* Tiny uppercase label above each group of nav links */
-        .nav-section-title {
-            padding: 0 1.5rem;
-            color: #9ca3af;
-            font-size: 0.75rem;
-            font-weight: 600;
-            text-transform: uppercase;
-            margin-bottom: 0.5rem;
-        }
-
-        /* Individual sidebar link — flex row aligns the icon and label text */
-        .nav-item {
-            padding: 0.75rem 1.5rem;
-            color: #d1d5db;
-            text-decoration: none;
-            display: flex;
-            align-items: center;
-            gap: 0.75rem;
-            transition: all 0.3s;
-        }
-
-        /* Active and hovered links get a dark background and indigo left border
-           to indicate the current page or interactive state */
-        .nav-item:hover,
-        .nav-item.active {
-            background: #374151;
-            color: white;
-            border-left: 3px solid #4F46E5;
-        }
-
-        /* Emoji icon at the start of each nav link */
-        .nav-icon {
-            font-size: 1.25rem;
-        }
-
-        /* The main content area sits to the right of the 260px sidebar */
-        .main-content {
-            margin-left: 260px;
-            padding: 2rem;
-        }
-
-        /* White card at the top of the page for the page title and action buttons */
-        .header {
-            background: white;
-            padding: 1.5rem 2rem;
-            border-radius: 10px;
-            margin-bottom: 2rem;
-            box-shadow: 0 1px 3px rgba(0,0,0,0.1);
-        }
-
-        .header h1 {
-            color: #1f2937;
-            font-size: 1.75rem;
-        }
-
-        /* ── Button styles ────────────────────────────────────────────────────
-           Shared base for all buttons; variant classes override colour. */
-        .btn {
-            padding: 0.625rem 1.25rem;
-            border: none;
-            border-radius: 8px;
-            cursor: pointer;
-            font-weight: 500;
-            transition: all 0.3s;
-        }
-
-        /* Filled indigo button — primary action (Add Trade) */
-        .btn-primary {
-            background: #4F46E5;
-            color: white;
-            text-decoration: none;
-            display: inline-block;
-        }
-
-        .btn-primary:hover {
-            background: #4338CA;
-        }
-
-        /* Muted grey button — secondary actions (Import, Export, Sample CSV) */
-        .btn-secondary {
-            background: #f3f4f6;
-            color: #374151;
-        }
-
-        /* ── Filter bar ───────────────────────────────────────────────────────
-           White card above the trades table.  The inner grid auto-fits as many
-           filter controls as will fit in a row, then wraps to a new row. */
-        .filters {
-            background: white;
-            padding: 1.5rem;
-            border-radius: 10px;
-            margin-bottom: 2rem;
-            box-shadow: 0 1px 3px rgba(0,0,0,0.1);
-        }
-
-        /* Auto-fit grid: each filter column is at least 200px wide */
-        .filters-grid {
-            display: grid;
-            grid-template-columns: repeat(auto-fit, minmax(200px, 1fr));
-            gap: 1rem;
-        }
-
-        /* Wraps one label + input/select pair for a single filter */
-        .filter-group {
-            display: flex;
-            flex-direction: column;
-            gap: 0.5rem;
-        }
-
-        .filter-group label {
-            font-size: 0.875rem;
-            color: #6b7280;
-            font-weight: 500;
-        }
-
-        /* Inputs and selects in the filter bar share the same border style */
-        .filter-group select,
-        .filter-group input {
-            padding: 0.625rem;
-            border: 2px solid #e5e7eb;
-            border-radius: 6px;
-            font-size: 0.95rem;
-        }
-
-        .filter-group select:focus,
-        .filter-group input:focus {
-            outline: none;
-            border-color: #4F46E5;
-        }
-
-        /* ── Trades table container ───────────────────────────────────────────
-           White rounded card that holds both the table header row and the table.
-           overflow: hidden clips the table's corner edges to the card's border-radius. */
-        .trades-container {
-            background: white;
-            border-radius: 10px;
-            box-shadow: 0 1px 3px rgba(0,0,0,0.1);
-            overflow: hidden;
-        }
-
-        /* Top bar of the trades card: shows the total count and any action buttons */
-        .trades-header {
-            padding: 1.5rem;
-            border-bottom: 2px solid #f3f4f6;
-            display: flex;
-            justify-content: space-between;
-            align-items: center;
-        }
-
-        /* The actual <table> element inside the card */
-        .trades-table {
-            width: 100%;
-            border-collapse: collapse;
-        }
-
-        /* Column headers — light grey background, muted text, small uppercase font */
-        .trades-table th {
-            text-align: left;
-            padding: 1rem 1.5rem;
-            background: #f9fafb;
-            color: #6b7280;
-            font-weight: 600;
-            font-size: 0.875rem;
-        }
-
-        /* Data cells — subtle bottom border creates horizontal row separators */
-        .trades-table td {
-            padding: 1rem 1.5rem;
-            border-bottom: 1px solid #f3f4f6;
-        }
-
-        /* Highlight the row the user is hovering over */
-        .trades-table tr:hover {
-            background: #f9fafb;
-        }
-
-        /* ── Status / direction badges ────────────────────────────────────────
-           Pill-shaped colour chips applied to the Direction and Result columns.
-           Each outcome (win/loss/long/short) gets a distinct background and text
-           colour for quick visual scanning. */
-        .badge {
-            padding: 0.25rem 0.75rem;
-            border-radius: 12px;
-            font-size: 0.75rem;
-            font-weight: 600;
-        }
-
-        /* Win = green */
-        .badge.win {
-            background: #d1fae5;
-            color: #059669;
-        }
-
-        /* Loss = red */
-        .badge.loss {
-            background: #fee2e2;
-            color: #dc2626;
-        }
-
-        /* Long = blue */
-        .badge.long {
-            background: #dbeafe;
-            color: #2563eb;
-        }
-
-        /* Short = amber */
-        .badge.short {
-            background: #fef3c7;
-            color: #d97706;
-        }
-
-        /* ── Row action buttons ───────────────────────────────────────────────
-           Small inline buttons at the end of each table row.
-           Edit = blue tint, Delete = red tint. */
-        .action-btn {
-            padding: 0.4rem 0.8rem;
-            background: #f3f4f6;
-            border: none;
-            border-radius: 6px;
-            cursor: pointer;
-            font-size: 0.875rem;
-            transition: all 0.3s;
-            margin-right: 0.5rem;
-        }
-
-        .action-btn:hover {
-            background: #e5e7eb;
-        }
-
-        .action-btn.delete {
-            background: #fee2e2;
-            color: #dc2626;
-        }
-
-        .action-btn.delete:hover { background: #fecaca; }
-        .action-btn.edit { background: #dbeafe; color: #2563eb; }
-        .action-btn.edit:hover { background: #bfdbfe; }
-
-        /* ── Edit trade modal ─────────────────────────────────────────────────
-           The overlay covers the whole viewport with a semi-transparent dark
-           background.  display: none by default; adding class "open" switches
-           it to display: flex which centres the inner .modal box. */
-        .modal-overlay {
-            display: none; position: fixed; inset: 0;
-            background: rgba(0,0,0,.45); z-index: 100;
-            align-items: center; justify-content: center;
-        }
-        .modal-overlay.open { display: flex; }
-
-        /* White scrollable card that contains all the edit fields */
-        .modal {
-            background: white; border-radius: 12px; width: 520px; max-width: 95vw;
-            max-height: 90vh; overflow-y: auto; padding: 2rem;
-            box-shadow: 0 20px 60px rgba(0,0,0,.2);
-        }
-        .modal h3 { font-size: 1.25rem; font-weight: 600; margin-bottom: 1.5rem; color: #1f2937; }
-
-        /* Two-column grid for the edit fields — most fields take one column,
-           full-width fields (notes, tags) use grid-column: 1 / -1 */
-        .modal-grid { display: grid; grid-template-columns: 1fr 1fr; gap: 1rem; }
-
-        /* Wrapper for a single label + input pair inside the modal */
-        .modal-field { display: flex; flex-direction: column; gap: .4rem; margin-bottom: .25rem; }
-
-        /* Makes the field span both columns (used for textarea notes and tags) */
-        .modal-field.full { grid-column: 1/-1; }
-
-        /* Small uppercase label above each field */
-        .modal-field label { font-size: .8rem; font-weight: 600; color: #6b7280; text-transform: uppercase; letter-spacing: .04em; }
-
-        /* Shared styles for all form controls inside the modal */
-        .modal-field input, .modal-field select, .modal-field textarea {
-            padding: .6rem .75rem; border: 2px solid #e5e7eb; border-radius: 6px;
-            font-size: .9rem; width: 100%; font-family: inherit; box-sizing: border-box;
-        }
-        /* Allow vertical resizing of textareas but not horizontal */
-        .modal-field textarea { resize: vertical; min-height: 80px; }
-        .modal-field input:focus, .modal-field select:focus, .modal-field textarea:focus { outline: none; border-color: #4F46E5; }
-
-        /* Container for the list of mistake-tag chips inside the modal */
-        .edit-tags-list { display: flex; flex-wrap: wrap; gap: 5px; margin-top: 6px; }
-
-        /* Individual tag chip — shows the tag text and an × button to remove it */
-        .edit-tag-chip { display: flex; align-items: center; gap: 4px; padding: 3px 10px; background: #f1f1ef; border-radius: 4px; font-size: 12px; border: 1px solid #e5e7eb; }
-
-        /* The × remove button on a tag chip — turns red on hover */
-        .edit-tag-chip .rm { cursor: pointer; color: #6b7280; font-size: 14px; line-height: 1; }
-        .edit-tag-chip .rm:hover { color: #dc2626; }
-
-        /* Save/Cancel buttons at the bottom of the modal, aligned to the right */
-        .modal-actions { display: flex; gap: .75rem; justify-content: flex-end; margin-top: 1.5rem; }
-        .modal-actions button { padding: .6rem 1.25rem; border: none; border-radius: 6px; cursor: pointer; font-weight: 600; font-size: .9rem; }
-
-        /* Save button — indigo fill to match primary action style */
-        .btn-save-modal { background: #4F46E5; color: white; }
-        .btn-save-modal:hover { background: #4338CA; }
-
-        /* Cancel button — neutral grey */
-        .btn-cancel-modal { background: #f3f4f6; color: #374151; }
-
-        /* ── CSV column-names info modal ──────────────────────────────────────
-           A separate, smaller modal that shows the user what column names are
-           recognised during CSV import.  Opens when the user clicks "Sample CSV".
-           z-index 2000 puts it above the edit modal (z-index 100). */
-        .csv-info-overlay {
-            display: none; position: fixed; inset: 0; background: rgba(0,0,0,.45);
-            z-index: 2000; justify-content: center; align-items: center;
-        }
-        .csv-info-overlay.open { display: flex; }
-
-        /* White box that holds the column-name grid and close button */
-        .csv-info-box {
-            background: white; border-radius: 12px; padding: 2rem;
-            max-width: 500px; width: 90%; box-shadow: 0 20px 60px rgba(0,0,0,.3);
-        }
-        .csv-info-box h3 { font-size: 1.1rem; color: #1f2937; margin-bottom: .25rem; }
-        .csv-info-box p  { font-size: .82rem; color: #6b7280; margin-bottom: 1.25rem; }
-
-        /* Two-column grid listing all accepted column names */
-        .csv-cols-grid {
-            display: grid; grid-template-columns: 1fr 1fr; gap: .35rem .75rem;
-            margin-bottom: 1.25rem;
-        }
-
-        /* Each accepted column name in a pill — optional = grey, required = indigo */
-        .csv-col-item {
-            background: #f3f4f6; border-radius: 6px; padding: .35rem .65rem;
-            font-size: .82rem; color: #1f2937; font-weight: 500;
-        }
-        .csv-col-item.required { background: #ede9fe; color: #4F46E5; }
-
-        /* Full-width close button at the bottom of the info modal */
-        .csv-info-close {
-            width: 100%; padding: .6rem; background: #4F46E5; color: white;
-            border: none; border-radius: 8px; font-size: .9rem; font-weight: 600; cursor: pointer;
-        }
-        .csv-info-close:hover { background: #4338CA; }
-
-        /* ── CSV import status bar ────────────────────────────────────────────
-           Appears below the header after the user selects a CSV file.
-           Hidden by default; shown by JavaScript when a file is being imported. */
-        .import-bar {
-            background: white; padding: 1rem 1.5rem; border-radius: 10px;
-            margin-bottom: 2rem; box-shadow: 0 1px 3px rgba(0,0,0,.1);
-            display: flex; align-items: center; gap: 1rem; flex-wrap: wrap;
-        }
-        .import-bar label { font-size: .875rem; color: #374151; font-weight: 500; }
-
-        /* The real file input is hidden — a styled button click triggers it */
-        #csvFileInput { display: none; }
-
-        /* Small hint text next to the import status */
-        .csv-hint { font-size: .8rem; color: #9ca3af; }
-
-        /* Import progress and result text (e.g. "Importing 3/10…" or "✅ Imported 10 trades") */
-        #importStatus { font-size: .875rem; font-weight: 500; }
-
-        /* Centred placeholder shown when no trades exist for the current filters */
-        .empty-state {
-            text-align: center;
-            padding: 4rem 2rem;
-            color: #6b7280;
-        }
-
-        /* Shown while the API fetch is in progress */
-        .loading {
-            text-align: center;
-            padding: 3rem;
-            color: #6b7280;
-        }
-
-        /* ── Responsive: narrow screens ───────────────────────────────────────
-           On screens ≤ 768px, collapse the sidebar to icon-only (70px) and
-           hide the text labels so the main content still has enough space. */
-        @media (max-width: 768px) {
-            .sidebar {
-                width: 70px;
-            }
-
-            .main-content {
-                margin-left: 70px;
-            }
-
-            .nav-item span {
-                display: none;
-            }
-        }
+        /* View bar: search + filters on the left, live summary of what is shown on the right */
+        .viewbar { display: flex; align-items: center; gap: 0.6rem; flex-wrap: wrap; padding: 0.85rem 1.25rem; }
+        .search { position: relative; flex: 0 1 13rem; }
+        .search svg { position: absolute; left: 0.6rem; top: 50%; width: 0.9rem; height: 0.9rem; transform: translateY(-50%); fill: none; stroke: var(--faint); stroke-width: 2; stroke-linecap: round; pointer-events: none; }
+        .app .search input { padding-left: 1.9rem; }
+        .app .viewbar select { width: auto; }
+        .shown { margin-left: auto; font-family: var(--mono); font-size: 0.75rem; color: var(--faint); white-space: nowrap; }
+        .shown b { font-weight: 400; color: var(--ink); }
+        .clear-btn { display: none; }
+        .filtered .clear-btn { display: inline-block; }
+
+        /* Table cells specific to the journal */
+        .db td.acts { width: 1%; padding-top: 0.3rem; padding-bottom: 0.3rem; }
+        .acts-in { display: flex; gap: 0.15rem; justify-content: flex-end; opacity: 0; transition: opacity 0.12s; }
+        .db tr:hover .acts-in, .db tr:focus-within .acts-in { opacity: 1; }
+        @media (hover: none) { .acts-in { opacity: 1; } }
+        [data-peek] { cursor: default; }
+        .db tbody tr { cursor: pointer; }
+        .sym-peek { color: inherit; text-decoration: none; border-bottom: 1px dashed transparent; transition: border-color 0.12s; }
+        tr:hover .sym-peek { border-bottom-color: var(--faint); }
+        .note-dot { background: none; border: 0; font: inherit; color: var(--faint); padding: 0.1rem 0.3rem; border-radius: 4px; display: inline-flex; align-items: center; gap: 0.25rem; font-size: 0.8rem; }
+        .note-dot svg { width: 0.95rem; height: 0.95rem; fill: none; stroke: currentColor; stroke-width: 1.7; stroke-linecap: round; stroke-linejoin: round; }
+        .note-dot:hover, .note-dot:focus-visible { background: var(--hover); color: var(--ink); outline: none; }
+        .note-dot.has-mistake { color: var(--loss); }
+        .table-foot { display: flex; justify-content: space-between; align-items: center; gap: 1rem; padding: 0.6rem 1.25rem; border-top: 1px solid var(--line); font-size: 0.8rem; color: var(--faint); }
+
+        /* Import progress */
+        .import-bar { margin-bottom: 1rem; }
+
+        /* CSV format modal */
+        .cols { width: 100%; border-collapse: collapse; font-size: 0.85rem; margin-top: 1rem; }
+        .cols th { text-align: left; font-weight: 400; color: var(--muted); font-size: 0.78rem; padding: 0.4rem 0; border-bottom: 1px solid var(--line); }
+        .cols td { padding: 0.45rem 0; border-bottom: 1px solid var(--line); vertical-align: top; }
+        .cols td:first-child { font-weight: 500; white-space: nowrap; padding-right: 1rem; }
+        .cols td:last-child { font-family: var(--mono); font-size: 0.75rem; color: var(--muted); }
+        .modal p.lead { color: var(--muted); font-size: 0.9rem; }
+
+        @media (max-width: 860px) { .search { flex: 1 1 100%; } .shown { margin-left: 0; width: 100%; } }
     </style>
 </head>
-<body>
+<body class="app">
 
-    <!-- ── Sidebar navigation ──────────────────────────────────────────────────
-         Fixed dark panel on the left with links to every main page.
-         "Trade Journal" has the .active class to show the current location. -->
-    <div class="sidebar">
-        <div class="logo">
-            <h2>Trade Notion</h2>
-        </div>
+    <aside class="sidebar" id="sidebar" data-page="trades"></aside>
 
-        <!-- Main section: primary analytics and data pages -->
-        <div class="nav-section">
-            <div class="nav-section-title">Main</div>
-            <a href="/dashboard.html" class="nav-item">
-                <span class="nav-icon">📊</span>
-                <span>Dashboard</span>
-            </a>
-            <!-- This page — active state applied -->
-            <a href="/trades.html" class="nav-item active">
-                <span class="nav-icon">📝</span>
-                <span>Trade Journal</span>
-            </a>
-            <a href="/analytics.html" class="nav-item">
-                <span class="nav-icon">📈</span>
-                <span>Analytics</span>
-            </a>
-        </div>
+    <main class="main">
+        <div class="page">
+            <header class="page-head">
+                <div>
+                    <div class="crumb">Journal</div>
+                    <h1>Every trade.</h1>
+                    <p class="sub" id="summary">Loading your journal…</p>
+                </div>
+                <div class="page-actions">
+                    <button class="btn-secondary" data-click="openCsvPicker">Import CSV</button>
+                    <button class="btn-secondary" data-click="exportCSV">Export</button>
+                    <a href="/new-trade" class="btn">New trade<span class="arr" aria-hidden="true">→</span></a>
+                </div>
+            </header>
 
-        <!-- Tools section: supplementary views -->
-        <div class="nav-section">
-            <div class="nav-section-title">Tools</div>
-            <a href="/calendar.html" class="nav-item">
-                <span class="nav-icon">📅</span>
-                <span>Calendar</span>
-            </a>
-            <a href="/reports.html" class="nav-item">
-                <span class="nav-icon">📄</span>
-                <span>Reports</span>
-            </a>
-            <a href="/goals.html" class="nav-item">
-                <span class="nav-icon">🎯</span>
-                <span>Goals</span>
-            </a>
-        </div>
+            <input type="file" id="csvFileInput" accept=".csv" hidden data-change="handleCSVImport" data-args='["$event"]'>
 
-        <!-- Account section: settings and logout -->
-        <div class="nav-section">
-            <div class="nav-section-title">Account</div>
-            <a href="/settings.html" class="nav-item">
-                <span class="nav-icon">⚙️</span>
-                <span>Settings</span>
-            </a>
-            <!-- logout() clears the JWT from localStorage and redirects to login -->
-            <a href="#" class="nav-item" onclick="logout()">
-                <span class="nav-icon">🚪</span>
-                <span>Logout</span>
-            </a>
-        </div>
-    </div>
-
-    <!-- ── Main content area ───────────────────────────────────────────────────
-         Sits to the right of the fixed sidebar. -->
-    <div class="main-content">
-
-        <!-- ── Page header ────────────────────────────────────────────────────
-             Shows the page title on the left and action buttons on the right.
-             Clicking "Import CSV" triggers the hidden file input.
-             "Sample CSV" opens the info modal listing accepted column names.
-             "Export CSV" builds a CSV from allTrades[] and triggers a download.
-             "Delete All Trades" sends DELETE /api/trades/all after two confirms. -->
-        <div class="header" style="display:flex;justify-content:space-between;align-items:center;">
-            <div>
-                <h1>Trade Journal</h1>
-                <p style="color:#6b7280;margin-top:.25rem;font-size:.9rem;">Log, edit and review all your trades</p>
+            <div class="callout import-bar" id="importBar" role="status" hidden>
+                <span id="importStatus"></span>
             </div>
-            <div style="display:flex;gap:.75rem;">
-                <!-- Links to the new trade form page -->
-                <a href="/new-trade.html" class="btn btn-primary">+ Add Trade</a>
-                <!-- Clicking this programmatically clicks the hidden file input below -->
-                <button class="btn btn-secondary" onclick="document.getElementById('csvFileInput').click()">📂 Import CSV</button>
-                <!-- Opens the modal that lists recognised CSV column names -->
-                <button class="btn btn-secondary" onclick="document.getElementById('csvInfoOverlay').classList.add('open')">📋 Sample CSV</button>
-                <!-- Exports allTrades[] as a downloadable .csv file -->
-                <button class="btn btn-secondary" onclick="exportCSV()">📥 Export CSV</button>
-                <!-- Two-step confirmation before wiping all trades -->
-                <button class="btn btn-secondary" style="color:#dc2626;border-color:#dc2626;" onclick="deleteAllTrades()">🗑 Delete All Trades</button>
-            </div>
-        </div>
 
-        <!-- Hidden file input — triggered by the "Import CSV" button above.
-             The onchange handler reads the selected file and begins the import. -->
-        <input type="file" id="csvFileInput" accept=".csv" onchange="handleCSVImport(event)">
-
-        <!-- Import status bar — hidden until a CSV file is selected.
-             Shows progress ("Importing 3/10…") and the final result ("✅ Imported 10"). -->
-        <div class="import-bar" id="importBar" style="display:none;">
-            <span class="csv-hint">Expected columns: <strong>Date, Symbol, Direction, Strategy, Shares, P&L, Result</strong></span>
-            <span id="importStatus"></span>
-        </div>
-
-        <!-- ── Filter bar ──────────────────────────────────────────────────────
-             Every control calls loadTrades() on change, which re-fetches from the
-             API with the updated query params.  Filtering is server-side. -->
-        <div class="filters">
-            <div class="filters-grid">
-                <!-- Symbol text filter — matches trades whose symbol contains the entered text -->
-                <div class="filter-group">
-                    <label>Symbol</label>
-                    <input type="text" id="symbolFilter" placeholder="Search symbol...">
-                </div>
-                <!-- Direction filter — narrows to long or short trades only -->
-                <div class="filter-group">
-                    <label>Type</label>
-                    <select id="typeFilter">
-                        <option value="">All Types</option>
-                        <option value="long">Long</option>
-                        <option value="short">Short</option>
-                    </select>
-                </div>
-                <!-- Result filter — shows only wins or only losses -->
-                <div class="filter-group">
-                    <label>Status</label>
-                    <select id="statusFilter">
-                        <option value="">All Status</option>
-                        <option value="win">Win</option>
-                        <option value="loss">Loss</option>
-                    </select>
-                </div>
-                <!-- Date range filter — limits to today / this week / this month -->
-                <div class="filter-group">
-                    <label>Date Range</label>
-                    <select id="dateFilter">
-                        <option value="">All Time</option>
+            <section class="card" id="view">
+                <div class="viewbar">
+                    <label class="search">
+                        <svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="11" cy="11" r="7"/><path d="M20 20l-3.5-3.5"/></svg>
+                        <input type="text" id="symbolFilter" placeholder="Search symbol  /" aria-label="Search symbol (press / to focus)" autocomplete="off">
+                    </label>
+                    <div class="segmented" id="typeFilter" role="group" aria-label="Side">
+                        <button class="active" data-click="setFilter" data-args='["type",""]'>All</button>
+                        <button data-click="setFilter" data-args='["type","long"]'>Long</button>
+                        <button data-click="setFilter" data-args='["type","short"]'>Short</button>
+                    </div>
+                    <div class="segmented" id="statusFilter" role="group" aria-label="Result">
+                        <button class="active" data-click="setFilter" data-args='["status",""]'>Any</button>
+                        <button data-click="setFilter" data-args='["status","win"]'>Won</button>
+                        <button data-click="setFilter" data-args='["status","loss"]'>Lost</button>
+                    </div>
+                    <select id="dateFilter" aria-label="Date range">
+                        <option value="">All time</option>
                         <option value="today">Today</option>
-                        <option value="week">This Week</option>
-                        <option value="month">This Month</option>
+                        <option value="week">Last 7 days</option>
+                        <option value="month">Last 30 days</option>
                     </select>
+                    <button class="btn-ghost clear-btn" data-click="clearFilters">Clear</button>
+                    <span class="shown" id="shown"></span>
                 </div>
-            </div>
+                <div class="table-wrap" id="tradesTableContainer">
+                    <div class="loading-line">Loading trades…</div>
+                </div>
+                <div class="table-foot">
+                    <button class="btn-ghost" data-click="openCsvInfo">CSV format</button>
+                    <button class="btn-ghost danger" data-click="deleteAllTrades">Delete all trades</button>
+                </div>
+            </section>
         </div>
+    </main>
 
-        <!-- ── Trades table card ───────────────────────────────────────────────
-             The header row shows the live trade count.
-             The inner container is replaced by JavaScript with either a <table>,
-             an empty-state message, or an error message. -->
-        <div class="trades-container">
-            <div class="trades-header">
-                <h2 style="font-size: 1.25rem;">All Trades (<span id="tradeCount">0</span>)</h2>
-            </div>
-
-            <!-- Replaced by displayTrades() with a <table> or empty/error state -->
-            <div id="tradesTableContainer">
-                <div class="loading">Loading trades...</div>
-            </div>
-        </div>
-    </div>
-
-    <!-- ── Edit Trade Modal ────────────────────────────────────────────────────
-         Hidden overlay. JavaScript adds/removes class "open" to show/hide it.
-         Clicking the overlay background (not the modal box) also closes it.
-         Contains 13+ fields covering every property of a trade document. -->
-    <div class="modal-overlay" id="editModal">
-        <div class="modal">
-            <h3>Edit Trade</h3>
-            <div class="modal-grid">
-
-                <!-- Core trade fields — symbol, date, direction -->
-                <div class="modal-field">
-                    <label>Symbol</label>
-                    <input type="text" id="editSymbol" placeholder="e.g. NQ, AAPL">
-                </div>
-                <div class="modal-field">
-                    <label>Date</label>
-                    <input type="date" id="editDate">
-                </div>
-                <div class="modal-field">
-                    <label>Direction</label>
-                    <select id="editDirection">
-                        <option value="long">Long</option>
-                        <option value="short">Short</option>
-                    </select>
-                </div>
-
-                <!-- Strategy name — free text, stored as trade.model on the server -->
-                <div class="modal-field">
-                    <label>Strategy</label>
-                    <input type="text" id="editStrategy" placeholder="e.g. Breakout">
-                </div>
-
-                <!-- Position size and monetary outcome -->
-                <div class="modal-field">
-                    <label>Shares / Contracts</label>
-                    <input type="number" id="editShares" placeholder="e.g. 1">
-                </div>
-                <div class="modal-field">
-                    <label>P&L</label>
-                    <input type="number" id="editPL" step="0.01" placeholder="e.g. 250">
-                </div>
-
-                <!-- Outcome classification -->
-                <div class="modal-field">
-                    <label>Result</label>
-                    <select id="editResult">
-                        <option value="win">Win</option>
-                        <option value="loss">Loss</option>
-                        <option value="breakeven">Breakeven</option>
-                    </select>
-                </div>
-
-                <!-- Time-of-day session when the trade was taken -->
-                <div class="modal-field">
-                    <label>Session</label>
-                    <select id="editSession">
-                        <option value="">— None —</option>
-                        <option value="pre-market">Pre-Market</option>
-                        <option value="morning">Morning</option>
-                        <option value="midday">Midday</option>
-                        <option value="afternoon">Afternoon</option>
-                        <option value="power-hour">Power Hour</option>
-                        <option value="after-hours">After Hours</option>
-                    </select>
-                </div>
-
-                <!-- Numeric confidence score (1–10) logged before the trade -->
-                <div class="modal-field">
-                    <label>Confidence (1–10)</label>
-                    <input type="number" id="editConfidence" min="1" max="10" placeholder="e.g. 7">
-                </div>
-
-                <!-- Psychological state when entering and exiting the trade -->
-                <div class="modal-field">
-                    <label>Emotion Before</label>
-                    <select id="editEmotionBefore">
-                        <option value="">— None —</option>
-                        <option value="confident">Confident</option>
-                        <option value="anxious">Anxious</option>
-                        <option value="excited">Excited</option>
-                        <option value="fearful">Fearful</option>
-                        <option value="calm">Calm</option>
-                        <option value="greedy">Greedy</option>
-                        <option value="disciplined">Disciplined</option>
-                        <option value="impulsive">Impulsive</option>
-                        <option value="neutral">Neutral</option>
-                    </select>
-                </div>
-                <div class="modal-field">
-                    <label>Emotion After</label>
-                    <select id="editEmotionAfter">
-                        <option value="">— None —</option>
-                        <option value="satisfied">Satisfied</option>
-                        <option value="disappointed">Disappointed</option>
-                        <option value="regretful">Regretful</option>
-                        <option value="proud">Proud</option>
-                        <option value="frustrated">Frustrated</option>
-                        <option value="relieved">Relieved</option>
-                        <option value="angry">Angry</option>
-                        <option value="neutral">Neutral</option>
-                    </select>
-                </div>
-
-                <!-- Mistake tags — full-width chip input (press Enter to add a tag) -->
-                <div class="modal-field full">
-                    <label>Mistake Tags</label>
-                    <!-- Pressing Enter on this input adds the typed text as a chip below -->
-                    <input type="text" id="editMistakeTagInput" placeholder="Type a tag and press Enter…">
-                    <!-- Chips are rendered here by renderEditTags() -->
-                    <div class="edit-tags-list" id="editMistakeTagsList"></div>
-                </div>
-
-                <!-- Free-text retrospective notes — span the full two-column width -->
-                <div class="modal-field full">
-                    <label>What Went Right</label>
-                    <textarea id="editWentRight" placeholder="What did you execute well?"></textarea>
-                </div>
-                <div class="modal-field full">
-                    <label>What Went Wrong</label>
-                    <textarea id="editWentWrong" placeholder="What could be improved?"></textarea>
-                </div>
-            </div>
-
-            <!-- Inline error/success message shown below the fields when saveEdit() runs -->
-            <div id="editMsg" style="font-size:.85rem;margin-top:.75rem;display:none;"></div>
-
-            <!-- Modal footer: Cancel closes the modal, Save calls saveEdit() -->
-            <div class="modal-actions">
-                <button class="btn-cancel-modal" onclick="closeEditModal()">Cancel</button>
-                <button class="btn-save-modal" onclick="saveEdit()">Save Changes</button>
-            </div>
+    <!-- CSV format -->
+    <div class="modal-scrim" id="csvInfoOverlay" data-click="closeOverlayOnBackdrop" data-args='["$el","$event"]'>
+        <div class="modal" role="dialog" aria-modal="true" aria-labelledby="csvTitle">
+            <h2 id="csvTitle">CSV format</h2>
+            <p class="lead">One trade per row, with a header row. Only <strong>Symbol</strong> is required. Headers are matched without spaces or capitals, so <code>Emotion Before</code> and <code>emotionbefore</code> both work. Missing P&amp;L counts as 0; missing result is taken from the P&amp;L sign.</p>
+            <table class="cols">
+                <thead><tr><th>Column</th><th>Also accepted</th></tr></thead>
+                <tbody>
+                    <tr><td>Symbol <span class="tag t-blue">required</span></td><td>ticker, instrument, asset</td></tr>
+                    <tr><td>Date</td><td>trade date, datetime, date/time</td></tr>
+                    <tr><td>Direction</td><td>type, side, trade type</td></tr>
+                    <tr><td>Strategy</td><td>model, setup, playbook, strat</td></tr>
+                    <tr><td>Shares</td><td>contracts, qty, quantity, size, volume</td></tr>
+                    <tr><td>P&amp;L</td><td>pnl, pl, profit, net, realized pnl</td></tr>
+                    <tr><td>Result</td><td>status, outcome</td></tr>
+                    <tr><td>Session</td><td>—</td></tr>
+                    <tr><td>Entry · Exit</td><td>entry price, open · exit price, close</td></tr>
+                    <tr><td>Stop · Target</td><td>stop loss, sl · take profit, tp</td></tr>
+                    <tr><td>Market</td><td>market condition: trending, ranging, volatile, calm</td></tr>
+                    <tr><td>R:R</td><td>risk reward, planned R:R</td></tr>
+                    <tr><td>Mistakes</td><td>mistake tags, separated by ;</td></tr>
+                    <tr><td>Rules Broken</td><td>broken rules, separated by ;</td></tr>
+                    <tr><td>Confidence</td><td>confidence level</td></tr>
+                    <tr><td>Emotion Before</td><td>before</td></tr>
+                    <tr><td>Emotion After</td><td>after</td></tr>
+                    <tr><td>What Went Right</td><td>what went well</td></tr>
+                    <tr><td>What Went Wrong</td><td>went wrong</td></tr>
+                </tbody>
+            </table>
+            <div class="modal-actions"><button class="btn" data-click="closeCsvInfo">Got it</button></div>
         </div>
     </div>
 
-    <script>
-        /*
-         * Auth guard and currency symbol setup
-         * ─────────────────────────────────────
-         * If no JWT is in localStorage, the user is not logged in — redirect
-         * immediately to the login page so they cannot see trade data.
-         * The currency symbol is read from localStorage so P&L values are
-         * displayed in the currency the user configured in settings.
-         */
-        const token = localStorage.getItem('token');
-        const CURRENCY_SYM = { usd:'$', eur:'€', gbp:'£', jpy:'¥' };
-        const sym = CURRENCY_SYM[localStorage.getItem('currency') || 'usd'] || '$';
-        if (!token) window.location.href = '/login.html';
-
-        /* Clears the token from localStorage and sends the user back to login */
-        function logout() { localStorage.removeItem('token'); window.location.href = '/login.html'; }
-
-        /*
-         * Reusable header objects for fetch() calls
-         * ──────────────────────────────────────────
-         * authHeader — attach to GET and DELETE requests (no body)
-         * jsonHeader — attach to POST and PUT requests (JSON body + auth)
-         */
-        const authHeader = { 'Authorization': `Bearer ${token}` };
-        const jsonHeader = { 'Content-Type': 'application/json', ...authHeader };
-
-        /*
-         * Module-level state
-         * ──────────────────
-         * allTrades    — the last array returned by loadTrades(); used by
-         *                displayTrades(), openEditModal(), and exportCSV()
-         *                without needing additional API calls.
-         * editingId    — the _id of the trade currently open in the edit modal.
-         * editMistakeTags — mutable array of tag strings being edited; kept
-         *                   separate from the DOM so renderEditTags() can
-         *                   re-build the chip list from it at any time.
-         */
-        let allTrades = [];
-        let editingId = null;
-        let editMistakeTags = [];
-
-        /*
-         * renderEditTags()
-         * ─────────────────
-         * Rebuilds the mistake-tag chip list inside the edit modal from the
-         * editMistakeTags[] array.  Called whenever a tag is added or removed.
-         * Each chip contains the tag text and an × button that calls removeEditTag().
-         */
-        function renderEditTags() {
-            document.getElementById('editMistakeTagsList').innerHTML = editMistakeTags.map(t =>
-                `<div class="edit-tag-chip">${t}<span class="rm" onclick="removeEditTag('${t}')">×</span></div>`
-            ).join('');
-        }
-
-        /* Removes a single tag from editMistakeTags[] and re-renders the chip list */
-        function removeEditTag(t) { editMistakeTags = editMistakeTags.filter(x => x !== t); renderEditTags(); }
-
-        /* ── Load & display trades ───────────────────────────────────────────── */
-
-        /*
-         * loadTrades()
-         * ─────────────
-         * Reads the current filter control values, builds a query string, and
-         * fetches matching trades from GET /api/trades.  On success, caches the
-         * result in allTrades[] and calls displayTrades() to update the table.
-         * On failure (network or server error) replaces the table with an error state.
-         */
-        async function loadTrades() {
-            let url = '/api/trades?';
-            const s = document.getElementById('symbolFilter').value;
-            const t = document.getElementById('typeFilter').value;
-            const r = document.getElementById('statusFilter').value;
-            const d = document.getElementById('dateFilter').value;
-
-            /* Append only the params that have a value — empty strings are ignored */
-            if (s) url += `symbol=${encodeURIComponent(s)}&`;
-            if (t) url += `tradeType=${t}&`;
-            if (r) url += `status=${r}&`;
-            if (d) url += `dateRange=${d}&`;
-
-            try {
-                const res = await fetch(url, { headers: authHeader });
-                if (res.ok) { const data = await res.json(); allTrades = data.trades; displayTrades(allTrades); }
-                else document.getElementById('tradesTableContainer').innerHTML = '<div class="empty-state"><p>Error loading trades.</p></div>';
-            } catch (e) {
-                document.getElementById('tradesTableContainer').innerHTML = '<div class="empty-state"><p>Error loading trades.</p></div>';
-            }
-        }
-
-        /*
-         * displayTrades(trades)
-         * ──────────────────────
-         * Renders the trades[] array into an HTML table inside #tradesTableContainer.
-         * If the array is empty, shows a friendly empty-state message with a link
-         * to add the first trade.
-         *
-         * For each trade:
-         *  - date   — formatted as "Apr 30, 2026" using the browser's locale
-         *  - P&L    — coloured green (positive) or red (negative), with + prefix
-         *  - badges — direction (long/short) and result (win/loss) use the .badge CSS classes
-         *  - buttons — Edit triggers openEditModal(id); Delete triggers deleteTrade(id)
-         */
-        function displayTrades(trades) {
-            /* Update the live trade count shown in the card header */
-            document.getElementById('tradeCount').textContent = trades.length;
-
-            if (!trades.length) {
-                document.getElementById('tradesTableContainer').innerHTML = `
-                    <div class="empty-state">
-                        <h3>No trades yet</h3><p>Start by adding your first trade!</p>
-                        <a href="/new-trade.html" class="btn btn-primary" style="margin-top:1rem;">+ Add Trade</a>
-                    </div>`;
-                return;
-            }
-
-            document.getElementById('tradesTableContainer').innerHTML = `
-                <table class="trades-table">
-                    <thead><tr><th>Date</th><th>Symbol</th><th>Direction</th><th>Strategy</th><th>Shares</th><th>P&L</th><th>Result</th><th>Actions</th></tr></thead>
-                    <tbody>
-                        ${trades.map(trade => {
-                            const date   = new Date(trade.date).toLocaleDateString('en-US', { month:'short', day:'numeric', year:'numeric' });
-                            const pl     = parseFloat(trade.profitLoss) || 0;
-                            /* Green for zero or positive P&L, red for negative */
-                            const plColor = pl >= 0 ? '#059669' : '#dc2626';
-                            const dir    = trade.direction || '—';
-                            const result = trade.result || '—';
-                            return `<tr>
-                                <td>${date}</td>
-                                <td><strong>${trade.symbol}</strong></td>
-                                <td><span class="badge ${dir}">${dir.charAt(0).toUpperCase()+dir.slice(1)}</span></td>
-                                <td>${trade.model || '—'}</td>
-                                <td>${trade.shares || '—'}</td>
-                                <td style="color:${plColor};font-weight:600;">${pl >= 0 ? '+' : ''}${sym}${pl.toFixed(2)}</td>
-                                <td><span class="badge ${result}">${result.charAt(0).toUpperCase()+result.slice(1)}</span></td>
-                                <td>
-                                    <button class="action-btn edit"   onclick="openEditModal('${trade._id}')">Edit</button>
-                                    <button class="action-btn delete" onclick="deleteTrade('${trade._id}')">Delete</button>
-                                </td>
-                            </tr>`;
-                        }).join('')}
-                    </tbody>
-                </table>`;
-        }
-
-        /* ── Edit modal ─────────────────────────────────────────────────────── */
-
-        /*
-         * openEditModal(id)
-         * ──────────────────
-         * Finds the trade with the given id in allTrades[] (no API round-trip),
-         * pre-populates every modal field with the trade's current values, then
-         * shows the modal by adding class "open".
-         *
-         * trade.date is stored as an ISO 8601 string (e.g. "2026-04-30T00:00:00.000Z").
-         * slice(0,10) extracts just the "YYYY-MM-DD" part that the date input needs.
-         */
-        function openEditModal(id) {
-            const trade = allTrades.find(t => t._id === id);
-            if (!trade) return;
-            editingId = id;
-
-            /* Populate every field with the trade's stored value, falling back to '' */
-            document.getElementById('editSymbol').value    = trade.symbol    || '';
-            document.getElementById('editDate').value      = trade.date ? trade.date.slice(0,10) : '';
-            document.getElementById('editDirection').value = trade.direction  || 'long';
-            document.getElementById('editStrategy').value  = trade.model      || '';
-            document.getElementById('editShares').value    = trade.shares     || '';
-            document.getElementById('editPL').value        = trade.profitLoss != null ? trade.profitLoss : '';
-            document.getElementById('editResult').value    = trade.result     || 'win';
-            document.getElementById('editSession').value       = trade.session         || '';
-            document.getElementById('editConfidence').value    = trade.confidenceLevel != null ? trade.confidenceLevel : '';
-            document.getElementById('editEmotionBefore').value = trade.emotionBefore   || '';
-            document.getElementById('editEmotionAfter').value  = trade.emotionAfter    || '';
-            document.getElementById('editWentRight').value     = trade.whatWentRight   || '';
-            document.getElementById('editWentWrong').value     = trade.whatWentWrongI  || '';
-
-            /* Copy the trade's tag array into editMistakeTags so it can be mutated without
-               affecting the cached allTrades[] entry until the edit is saved */
-            editMistakeTags = Array.isArray(trade.mistakeTag) ? [...trade.mistakeTag] : [];
-            document.getElementById('editMistakeTagInput').value = '';
-            renderEditTags();
-
-            /* Hide any previous error message left from the last save attempt */
-            document.getElementById('editMsg').style.display = 'none';
-
-            /* Show the modal overlay */
-            document.getElementById('editModal').classList.add('open');
-        }
-
-        /*
-         * closeEditModal()
-         * ─────────────────
-         * Hides the overlay, resets editingId and editMistakeTags, and re-enables
-         * the Save button in case it was left disabled by a failed save attempt.
-         */
-        function closeEditModal() {
-            document.getElementById('editModal').classList.remove('open');
-            editingId = null;
-            editMistakeTags = [];
-            const saveBtn = document.querySelector('.btn-save-modal');
-            saveBtn.disabled = false;
-            saveBtn.textContent = 'Save Changes';
-        }
-
-        /* Clicking the dark overlay background (not the modal box) also closes it */
-        document.getElementById('editModal').addEventListener('click', e => { if (e.target === e.currentTarget) closeEditModal(); });
-
-        /*
-         * saveEdit()
-         * ───────────
-         * Validates the Symbol field, then sends PUT /api/trades/:editingId with
-         * all the edited field values.  While the request is in flight the Save
-         * button is disabled to prevent double-submission.
-         *
-         * Notes fields are nested under a "notes" object because the API's
-         * PUT handler merges them into the trade's embedded notes sub-document.
-         *
-         * On success: closes the modal and reloads the trades table.
-         * On failure: shows the API's error message in the inline #editMsg element.
-         */
-        async function saveEdit() {
-            if (!editingId) return;
-            const saveBtn = document.querySelector('.btn-save-modal');
-            const pl  = parseFloat(document.getElementById('editPL').value) || 0;
-            const sym = document.getElementById('editSymbol').value.trim();
-
-            /* Symbol is the only required field — show an inline error if it's empty */
-            if (!sym) {
-                const msg = document.getElementById('editMsg');
-                msg.textContent = '❌ Symbol is required'; msg.style.color = '#dc2626'; msg.style.display = 'block';
-                return;
-            }
-
-            /* Build the request body from all modal fields */
-            const body = {
-                symbol:    sym,
-                date:      document.getElementById('editDate').value,
-                direction: document.getElementById('editDirection').value,
-                strategy:  document.getElementById('editStrategy').value.trim(),
-                shares:    document.getElementById('editShares').value || null,
-                profitLoss:pl,
-                result:    document.getElementById('editResult').value,
-                notes: {
-                    session:        document.getElementById('editSession').value       || null,
-                    confidenceLevel:parseInt(document.getElementById('editConfidence').value) || null,
-                    emotionBefore:  document.getElementById('editEmotionBefore').value || null,
-                    emotionAfter:   document.getElementById('editEmotionAfter').value  || null,
-                    mistakeTags:    editMistakeTags,
-                    whatWentRight:  document.getElementById('editWentRight').value     || null,
-                    whatWentWrong:  document.getElementById('editWentWrong').value     || null,
-                }
-            };
-
-            /* Disable the button while waiting for the API response */
-            saveBtn.disabled = true; saveBtn.textContent = 'Saving…';
-            try {
-                const res = await fetch(`/api/trades/${editingId}`, { method:'PUT', headers: jsonHeader, body: JSON.stringify(body) });
-                const d   = await res.json();
-                if (res.ok) { closeEditModal(); loadTrades(); }
-                else {
-                    /* Show the server's error message inline — re-enable the button so the user can retry */
-                    const msg = document.getElementById('editMsg');
-                    msg.textContent = '❌ ' + (d.message || 'Failed to save');
-                    msg.style.color = '#dc2626'; msg.style.display = 'block';
-                    saveBtn.disabled = false; saveBtn.textContent = 'Save Changes';
-                }
-            } catch (e) {
-                const msg = document.getElementById('editMsg');
-                msg.textContent = '❌ Network error'; msg.style.color = '#dc2626'; msg.style.display = 'block';
-                saveBtn.disabled = false; saveBtn.textContent = 'Save Changes';
-            }
-        }
-
-        /* ── Delete single trade ───────────────────────────────────────────── */
-
-        /*
-         * deleteTrade(id)
-         * ────────────────
-         * Asks for confirmation, then sends DELETE /api/trades/:id.
-         * On success, reloads the table so the deleted row disappears.
-         */
-        async function deleteTrade(id) {
-            if (!confirm('Delete this trade? This cannot be undone.')) return;
-            try {
-                const res = await fetch(`/api/trades/${id}`, { method:'DELETE', headers: authHeader });
-                if (res.ok) loadTrades();
-                else alert('Failed to delete trade.');
-            } catch (e) { alert('Network error.'); }
-        }
-
-        /* ── Delete all trades ─────────────────────────────────────────────── */
-
-        /*
-         * deleteAllTrades()
-         * ──────────────────
-         * Two-step confirmation (two separate confirm dialogs) guards against
-         * accidental clicks.  Sends DELETE /api/trades/all which deletes every
-         * trade belonging to this user.  Reports the count of deleted trades.
-         */
-        async function deleteAllTrades() {
-            if (!confirm('Delete ALL trades? This cannot be undone.')) return;
-            if (!confirm('Are you sure? All 261+ trades will be permanently deleted.')) return;
-            try {
-                const res = await fetch('/api/trades/all', { method: 'DELETE', headers: jsonHeader });
-                const data = await res.json();
-                if (res.ok) {
-                    alert(`Deleted ${data.deleted} trade(s).`);
-                    loadTrades();
-                } else {
-                    alert('Error: ' + (data.message || 'Could not delete trades.'));
-                }
-            } catch (e) { alert('Network error.'); }
-        }
-
-        /* ── Export CSV ─────────────────────────────────────────────────────── */
-
-        /*
-         * exportCSV()
-         * ────────────
-         * Converts allTrades[] to a CSV string with 7 columns, wraps it in a
-         * Blob, creates a temporary <a> element pointing to the Blob URL, and
-         * programmatically clicks it to trigger a browser download.
-         *
-         * esc() wraps each value in double-quotes and escapes any embedded
-         * double-quotes by doubling them (standard CSV escaping).
-         *
-         * URL.revokeObjectURL() is called after the click to release the
-         * in-memory Blob URL and avoid a memory leak.
-         */
-        function exportCSV() {
-            if (!allTrades.length) { alert('No trades to export.'); return; }
-            /* Wrap values in quotes and escape any internal quote characters */
-            const esc = v => `"${String(v ?? '').replace(/"/g,'""')}"`;
-            const headers = ['Date','Symbol','Direction','Strategy','Shares','P&L','Result'];
-            const rows = allTrades.map(t => [
-                t.date ? t.date.slice(0,10) : '',
-                t.symbol, t.direction || '', t.model || '',
-                t.shares || '', t.profitLoss || 0, t.result || ''
-            ]);
-            const csv  = [headers, ...rows].map(r => r.map(esc).join(',')).join('\n');
-            const blob = new Blob([csv], { type:'text/csv' });
-            const url  = URL.createObjectURL(blob);
-            const a    = document.createElement('a');
-            a.href = url; a.download = 'trades-export.csv'; a.click();
-            URL.revokeObjectURL(url); /* Release the Blob URL from memory */
-        }
-
-        /* ── CSV Import ──────────────────────────────────────────────────────── */
-
-        /*
-         * handleCSVImport(event)
-         * ───────────────────────
-         * Called when the user selects a .csv file via the hidden file input.
-         *
-         * Steps:
-         *  1. Read the file as text using the File API.
-         *  2. Strip the UTF-8 BOM character (﻿) if present, and normalise
-         *     Windows (\r\n) and old Mac (\r) line endings to Unix (\n).
-         *  3. Split into lines; the first line is the header row.
-         *  4. Normalise each header (strip spaces, lowercase) and map them to
-         *     column indexes using find() which accepts multiple aliases per field.
-         *     This lets the importer work with exports from many different
-         *     brokers and trading platforms without manual column renaming.
-         *  5. Validate that a "symbol" column was found — it's the only required field.
-         *  6. For each subsequent line, parse it with parseRow() (which handles
-         *     quoted fields containing commas), build a tradeData object, and
-         *     POST it to /api/trades.
-         *  7. Update the importStatus element after each row with a running count.
-         *  8. Show the final result ("✅ Imported 10 trade(s)").
-         *
-         * parseMoney() strips currency symbols, handles parentheses for negatives
-         * (accounting notation), and falls back to 0 for non-numeric values.
-         */
-        async function handleCSVImport(event) {
-            const file = event.target.files[0];
-            if (!file) return;
-
-            const importBar    = document.getElementById('importBar');
-            const importStatus = document.getElementById('importStatus');
-            importBar.style.display = 'flex';
-            importStatus.textContent = 'Parsing CSV…';
-            importStatus.style.color = '#6b7280';
-
-            const text = await file.text();
-            /* Strip BOM (﻿ added by Excel) and normalise line endings */
-            const clean = text.replace(/^﻿/, '').replace(/\r\n/g, '\n').replace(/\r/g, '\n');
-            const lines = clean.trim().split('\n').filter(l => l.trim());
-            if (lines.length < 2) { importStatus.textContent = '❌ CSV must have a header row and at least one trade.'; return; }
-
-            /* Normalise header names: remove whitespace, convert to lowercase */
-            const rawHeaders = parseRow(lines[0]).map(h => h.replace(/\s/g,'').toLowerCase());
-            const col = name => rawHeaders.indexOf(name);
-
-            /* find(...names) returns the column index of the first alias that exists in the header row.
-               Returns -1 if none of the aliases are found. */
-            const find = (...names) => { for (const n of names) { const i = col(n); if (i >= 0) return i; } return -1; };
-
-            /* Map logical field names to column indexes using multiple recognised aliases.
-               This lets the importer handle exports from different platforms without
-               requiring the user to rename their CSV columns. */
-            const colMap = {
-                date:      find('date','tradedate','dateandtime','datetime','date/time'),
-                symbol:    find('symbol','trade/symbol','ticker','instrument','asset'),
-                direction: find('direction','type','side','tradetype','trade/direction'),
-                strategy:  find('strategy','model','setup','strategyname','trade/model','strat','playbook','setupname'),
-                shares:    find('shares','contracts','qty','quantity','size','trade/shares','volume'),
-                pl:        find('p&l','pl','pnl','pandl','pnl_usd','plnusd','profit/loss','profitloss','profit','gain','return','netprofit','netpl','net','cumulativepnl','realizedpnl','realizedpl'),
-                result:    find('result','status','outcome','trade/result'),
-                session:   find('session','trade/session'),
-                confidence:find('confidencelevel','confidence_level','confidence'),
-                emotionB:  find('emotionbefore','emotion_before','emotionb','before'),
-                emotionA:  find('emotionafter','emotion_after','emotiona','after'),
-                wentRight: find('whatwentright','went_right','wentright','whatwentwell','went_well'),
-                wentWrong: find('whatwentwrong','went_wrong','wentwrong','whatwentbad','went_bad'),
-                tradingDay:find('tradingday','week'),
-            };
-
-            /* Symbol is the only required column — abort with a helpful error if missing */
-            if (colMap.symbol < 0) {
-                importStatus.textContent = `❌ Could not find a Symbol column. Headers found: ${rawHeaders.join(', ')}`;
-                importStatus.style.color = '#dc2626'; return;
-            }
-
-            /* Debug logging — console only, not shown to the user */
-            console.log('Raw headers (normalized):', rawHeaders);
-            console.log('Header map:', colMap);
-            console.log('First data row:', parseRow(lines[1]));
-            console.log('Symbol value from first row:', parseRow(lines[1])[colMap.symbol]);
-
-            /*
-             * parseRow(line)
-             * ───────────────
-             * Parses a single CSV line into an array of cell values.
-             * Handles quoted fields that may contain commas — e.g.:
-             *   "AAPL","Breakout, momentum",250.00
-             * The parser tracks whether it is currently inside a quoted field
-             * (inQ flag) and only splits on commas that are outside quotes.
-             */
-            function parseRow(line) {
-                const cols = []; let cur = '', inQ = false;
-                for (const ch of line) {
-                    if (ch === '"') { inQ = !inQ; }
-                    else if (ch === ',' && !inQ) { cols.push(cur.trim()); cur = ''; }
-                    else cur += ch;
-                }
-                cols.push(cur.trim()); /* Push the last cell (no trailing comma) */
-                return cols;
-            }
-
-            const rows = lines.slice(1).map(parseRow); /* Skip the header row */
-            let ok = 0, failed = 0;
-
-            importStatus.textContent = `Importing 0 / ${rows.length}…`;
-
-            /*
-             * parseMoney(v)
-             * ──────────────
-             * Converts currency-formatted strings to a plain number:
-             *   "$182.50"  → 182.50
-             *   "-$50"     → -50
-             *   "(50.00)"  → -50   (accounting / parentheses notation)
-             *   ""         → 0
-             */
-            function parseMoney(v) {
-                if (v == null || v === '') return 0;
-                const s = String(v).trim();
-                /* Parentheses around the value indicate a negative number */
-                const negative = s.startsWith('(') && s.endsWith(')');
-                /* Strip everything except digits, decimal points, and minus signs */
-                const n = parseFloat(s.replace(/[^0-9.\-]/g, ''));
-                if (isNaN(n)) return 0;
-                return negative ? -Math.abs(n) : n;
-            }
-
-            /* Post each data row to the API individually.
-               get(key) safely retrieves the cell value for a logical field name,
-               returning '' if the column was not found in this file. */
-            for (let i = 0; i < rows.length; i++) {
-                const r = rows[i];
-                const get = (key) => colMap[key] >= 0 ? (r[colMap[key]] || '').trim() : '';
-                const pl  = colMap.pl >= 0 ? parseMoney(r[colMap.pl]) : 0;
-                const stratRaw = get('strategy');
-                const tradeData = {
-                    symbol:     get('symbol').toUpperCase(),
-                    date:       get('date') || new Date().toISOString().slice(0,10),
-                    tradeType:  (get('direction') || 'long').toLowerCase(),
-                    strategy:   stratRaw || null,
-                    model:      stratRaw || null,
-                    shares:     colMap.shares >= 0 ? parseFloat(r[colMap.shares]) || null : null,
-                    profitLoss: pl,
-                    /* Fall back to P&L sign if no explicit result column is present */
-                    status:     get('result').toLowerCase() || (pl > 0 ? 'win' : pl < 0 ? 'loss' : 'breakeven'),
-                    notes: {
-                        session:       get('session')    || null,
-                        tradingDay:    get('tradingDay') || null,
-                        emotionBefore: get('emotionB')   || null,
-                        emotionAfter:  get('emotionA')   || null,
-                        whatWentRight: get('wentRight')  || null,
-                        whatWentWrong: get('wentWrong')  || null,
-                        confidenceLevel: colMap.confidence >= 0 ? parseInt(r[colMap.confidence]) || null : null,
-                    }
-                };
-
-                /* Skip rows with no symbol — they cannot be imported meaningfully */
-                if (!tradeData.symbol) { failed++; continue; }
-
-                try {
-                    const res = await fetch('/api/trades', { method:'POST', headers: jsonHeader, body: JSON.stringify(tradeData) });
-                    if (res.ok) ok++; else failed++;
-                } catch { failed++; }
-
-                /* Update the progress text after each row */
-                importStatus.textContent = `Importing ${ok + failed} / ${rows.length}…`;
-            }
-
-            /* Final result message — green if at least one trade was imported, red if all failed */
-            importStatus.textContent = `✅ Imported ${ok} trade(s)${failed ? ` — ${failed} skipped (missing symbol)` : ''}.`;
-            importStatus.style.color = ok > 0 ? '#059669' : '#dc2626';
-            event.target.value = ''; /* Reset the file input so the same file can be re-imported */
-            if (ok > 0) loadTrades(); /* Refresh the table to show newly imported trades */
-        }
-
-        /* ── Edit modal tag input ───────────────────────────────────────────── */
-
-        /*
-         * When the user presses Enter in the mistake tag text input:
-         *  1. Read and trim the typed tag text.
-         *  2. Only add it if it's non-empty and not already in the array (prevents duplicates).
-         *  3. Re-render the chip list.
-         *  4. Clear the input so the user can type the next tag.
-         */
-        document.getElementById('editMistakeTagInput').addEventListener('keypress', e => {
-            if (e.key !== 'Enter') return;
-            e.preventDefault(); /* Prevent form submission if wrapped in a <form> */
-            const t = e.target.value.trim();
-            if (t && !editMistakeTags.includes(t)) { editMistakeTags.push(t); renderEditTags(); }
-            e.target.value = '';
-        });
-
-        /* ── Filter event listeners ────────────────────────────────────────── */
-
-        /*
-         * Every filter control triggers loadTrades() immediately when changed.
-         * "input" fires on every keystroke for the symbol text box.
-         * "change" fires when a new option is selected in the dropdowns.
-         * This gives real-time filtering without a separate "Apply" button.
-         */
-        document.getElementById('symbolFilter').addEventListener('input', loadTrades);
-        document.getElementById('typeFilter').addEventListener('change', loadTrades);
-        document.getElementById('statusFilter').addEventListener('change', loadTrades);
-        document.getElementById('dateFilter').addEventListener('change', loadTrades);
-
-        /* Initial load — fetch all trades with no filters applied */
-        loadTrades();
-    </script>
-
-    <!-- ── CSV Column Names Modal ─────────────────────────────────────────────
-         Shown when the user clicks "Sample CSV".
-         Lists every column name the importer recognises; "Symbol" is highlighted
-         in indigo as the only required column.
-         Clicking the dark overlay background closes the modal. -->
-    <div class="csv-info-overlay" id="csvInfoOverlay" onclick="if(event.target===this)this.classList.remove('open')">
-        <div class="csv-info-box">
-            <h3>CSV Column Names</h3>
-            <p>Your CSV header row can include any of these column names. Only <strong style="color:#4F46E5">Symbol</strong> is required — everything else is optional.</p>
-            <div class="csv-cols-grid">
-                <!-- Required column — highlighted in indigo -->
-                <div class="csv-col-item required">Symbol</div>
-                <!-- Optional columns — shown in grey -->
-                <div class="csv-col-item">Date</div>
-                <div class="csv-col-item">Direction</div>
-                <div class="csv-col-item">Strategy</div>
-                <div class="csv-col-item">Shares</div>
-                <div class="csv-col-item">P&amp;L</div>
-                <div class="csv-col-item">Result</div>
-                <div class="csv-col-item">Session</div>
-                <div class="csv-col-item">Confidence</div>
-                <div class="csv-col-item">Emotion Before</div>
-                <div class="csv-col-item">Emotion After</div>
-                <div class="csv-col-item">What Went Right</div>
-                <div class="csv-col-item">What Went Wrong</div>
-            </div>
-            <!-- Closes the modal by removing the "open" class -->
-            <button class="csv-info-close" onclick="document.getElementById('csvInfoOverlay').classList.remove('open')">Got it</button>
-        </div>
-    </div>
+    <script src="/js/actions.js"></script>
+    <script src="/js/shell.js"></script>
+    <script src="/js/ui.js"></script>
+    <script src="/js/trades.js"></script>
 </body>
 </html>

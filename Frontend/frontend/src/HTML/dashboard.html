@@ -3,581 +3,208 @@
 <head>
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <link rel="icon" href="/favicon.svg" type="image/svg+xml">
     <title>Dashboard - Trade Notion</title>
 
     <!--
-        dashboard.html — Main overview page for logged-in users
-        ========================================================
-        This is the first page shown after login.
-
-        Page layout:
-          • Left sidebar  — Fixed navigation menu (same across all app pages)
-          • Main content  — Stats grid + recent trades table + quick action links
-
-        Data loaded on page startup (three parallel fetch() calls):
-          1. GET /api/auth/me              → user's name for the welcome header
-          2. GET /api/trades/stats/overview → four KPI cards (P&L, win rate, etc.)
-          3. GET /api/trades               → most recent 5 trades for the table
-
-        Auth guard: if no JWT is found in localStorage the page immediately
-        redirects to /login.html before any content is shown.
-
-        Currency: the user's preferred currency symbol is read from localStorage
-        ("currency" key, set by settings.html when preferences are saved).
+        dashboard.html — served at GET /dashboard, the first page after logging in.
+        Shell: /css/app.css + /js/shell.js (sidebar). Data and rendering: /js/dashboard.js,
+        which fetches all trades once and computes every number on the page from them,
+        so the tooltips can show the exact maths behind each figure.
     -->
 
+    <link rel="preconnect" href="https://fonts.googleapis.com">
+    <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+    <link href="https://fonts.googleapis.com/css2?family=DM+Mono:wght@400;500&family=DM+Sans:opsz,wght@9..40,400;9..40,500;9..40,600;9..40,700&display=swap" rel="stylesheet">
+    <script src="/js/theme-init.js"></script>
+    <link rel="stylesheet" href="/css/theme.css">
+    <link rel="stylesheet" href="/css/app.css">
     <style>
-        * { margin: 0; padding: 0; box-sizing: border-box; }
+        .grid { display: grid; grid-template-columns: minmax(0, 1.65fr) minmax(0, 1fr); gap: 1.25rem; margin-top: 1.25rem; align-items: start; }
+        .col { display: grid; grid-template-columns: minmax(0, 1fr); gap: 1.25rem; min-width: 0; }   /* lets wide tables scroll instead of stretching the column */
 
-        body {
-            font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, Oxygen, Ubuntu, Cantarell, sans-serif;
-            background: #f3f4f6; /* Light grey page background */
+        /* Equity curve: SVG drawn by dashboard.js; a dot + label follow the pointer */
+        .equity { position: relative; height: 220px; margin: 0 1.25rem 1.25rem; }
+        .equity svg { display: block; width: 100%; height: 100%; overflow: visible; }
+        .eq-line { fill: none; stroke: var(--ink); stroke-width: 1.6; stroke-linejoin: round; vector-effect: non-scaling-stroke; }
+        .eq-area { stroke: none; }
+        .eq-zero { stroke: var(--tick); stroke-dasharray: 3 3; vector-effect: non-scaling-stroke; }
+        .eq-dot {
+            position: absolute; width: 10px; height: 10px; margin: -5px 0 0 -5px;
+            border-radius: 50%; background: var(--surface); border: 2px solid var(--ink);
+            pointer-events: none; opacity: 0; transition: opacity 0.1s;
         }
-
-        /* ── Sidebar ──────────────────────────────────────────────────────────
-           Fixed to the left edge, full viewport height.
-           Dark background contrasts with the light page content area.
-           overflow-y: auto adds a scrollbar if nav items overflow vertically. */
-        .sidebar {
-            position: fixed;
-            left: 0; top: 0; bottom: 0;
-            width: 260px;
-            background: #1f2937;
-            color: white;
-            padding: 2rem 0;
-            overflow-y: auto;
+        .eq-cross { position: absolute; top: 0; bottom: 0; width: 1px; background: var(--line); pointer-events: none; opacity: 0; }
+        .eq-label {
+            position: absolute; top: -6px; transform: translateX(-50%);
+            font-family: var(--mono); font-size: 0.72rem; white-space: nowrap;
+            background: var(--pop); color: #f7f6f3; border-radius: 5px; padding: 0.3rem 0.5rem;
+            pointer-events: none; opacity: 0; transition: opacity 0.1s;
         }
+        .eq-label .tw { color: #8fd1a6; } .eq-label .tl { color: #f2a596; }
+        .equity.hovering .eq-dot, .equity.hovering .eq-label, .equity.hovering .eq-cross { opacity: 1; }
+        .eq-axis { display: flex; justify-content: space-between; font-family: var(--mono); font-size: 0.7rem; color: var(--faint); margin: -0.75rem 1.25rem 1rem; }
 
-        /* Brand name in indigo at the top of the sidebar */
-        .logo { padding: 0 1.5rem; margin-bottom: 2rem; }
-        .logo h2 { color: #4F46E5; font-size: 1.5rem; }
+        /* This week: one bar per day, above/below a zero line */
+        .week { display: grid; grid-template-columns: repeat(7, 1fr); gap: 6px; align-items: stretch; height: 96px; margin-top: 0.5rem; }
+        .day { position: relative; display: grid; grid-template-rows: 1fr 1fr; border-radius: 4px; cursor: default; outline: none; }
+        .day > span:first-child { display: flex; align-items: flex-end; border-bottom: 1px solid var(--tick); }
+        .day > span:nth-child(2) { display: flex; align-items: flex-start; }
+        .day b { display: block; width: 100%; border-radius: 2px; min-height: 2px; transition: filter 0.15s; }
+        .day b.pos { background: #6aa77f; } .day b.neg { background: #e08b7c; } .day b.none { background: var(--sunken); }
+        .day:hover b, .day:focus-visible b { filter: saturate(1.6) brightness(0.9); }
+        .day .tip { left: 50%; transform: translate(-50%, 4px); }
+        .day:hover .tip, .day:focus-visible .tip { opacity: 1; transform: translate(-50%, 0); }
+        .day:nth-child(-n+3) .tip { left: 0; transform: translateY(4px); }               /* left days grow right */
+        .day:nth-child(n+5) .tip { left: auto; right: 0; transform: translateY(4px); }    /* right days grow left */
+        .day:nth-child(-n+3):hover .tip, .day:nth-child(-n+3):focus-visible .tip,
+        .day:nth-child(n+5):hover .tip, .day:nth-child(n+5):focus-visible .tip { transform: none; }
+        .week-labels { display: grid; grid-template-columns: repeat(7, 1fr); gap: 6px; font-family: var(--mono); font-size: 0.7rem; color: var(--faint); text-align: center; margin-top: 0.35rem; }
+        .week-sum { display: flex; gap: 1.5rem; font-size: 0.85rem; color: var(--muted); margin-top: 0.9rem; }
+        .week-sum b { font-family: var(--mono); font-weight: 400; color: var(--ink); }
 
-        /* ── Navigation sections ──────────────────────────────────────────────
-           Each section groups related nav items under a small uppercase label
-           (e.g. "Main", "Tools", "Account"). */
-        .nav-section { margin-bottom: 2rem; }
+        /* By emotion: diverging bars, focus one row and see its trades */
+        .emo-row { display: grid; grid-template-columns: 6.5rem 1fr 5.5rem; gap: 0 0.75rem; align-items: center; padding: 0.45rem 0.5rem; margin: 0 -0.5rem; border-radius: 4px; transition: background 0.12s, opacity 0.12s; outline: none; }
+        .emo-row:hover, .emo-row:focus-visible { background: var(--hover); }
+        .emo-list:hover .emo-row:not(:hover) { opacity: 0.45; }
+        .emo-bar { display: grid; grid-template-columns: 1fr 1fr; height: 10px; }
+        .emo-bar > span { position: relative; }
+        .emo-bar > span:first-child { border-right: 1px solid var(--dot); }
+        .emo-bar b { position: absolute; top: 1px; bottom: 1px; border-radius: 2px; }
+        .emo-bar .pos { left: 0; background: #6aa77f; } .emo-bar .neg { right: 0; background: #e08b7c; }
+        .emo-row .num { font-family: var(--mono); font-size: 0.85rem; text-align: right; }
+        .emo-detail { grid-column: 1 / -1; font-family: var(--mono); font-size: 0.72rem; color: var(--muted); max-height: 0; overflow: hidden; opacity: 0; transition: max-height 0.2s, opacity 0.15s, margin 0.2s; }
+        .emo-row:hover .emo-detail, .emo-row:focus-visible .emo-detail { max-height: 1.5rem; opacity: 1; margin-top: 0.3rem; }
+        .note { font-size: 0.85rem; color: var(--muted); }
 
-        .nav-section-title {
-            padding: 0 1.5rem;
-            color: #9ca3af;      /* Muted grey for the section label */
-            font-size: 0.75rem;
-            font-weight: 600;
-            text-transform: uppercase;
-            margin-bottom: 0.5rem;
+        /* What mistakes cost: clean vs tagged split, then one expandable row per mistake */
+        .mk-split { display: grid; grid-template-columns: 1fr 1fr; gap: 0.75rem; margin-bottom: 1rem; }
+        .mk-split div { border: 1px solid var(--line); border-radius: 6px; padding: 0.65rem 0.8rem; }
+        .mk-split small { display: block; font-size: 0.75rem; color: var(--muted); }
+        .mk-split b { display: block; font-family: var(--mono); font-weight: 400; font-size: 1.15rem; margin-top: 0.1rem; }
+        .mk-split span { font-size: 0.75rem; color: var(--faint); }
+        .mk { border-top: 1px solid var(--line); }
+        .mk summary { display: grid; grid-template-columns: minmax(0, 9rem) 2.2rem minmax(0, 1fr) 6rem; gap: 0.75rem; align-items: center; padding: 0.5rem 0.5rem; margin: 0 -0.5rem; border-radius: 4px; cursor: pointer; list-style: none; }
+        .mk summary::-webkit-details-marker { display: none; }
+        .mk summary:hover, .mk[open] summary { background: var(--hover); }
+        .mk summary:focus-visible { outline: 2px solid var(--ink); outline-offset: -2px; }
+        .mk .tag { justify-self: start; max-width: 100%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+        .mk .cnt { font-family: var(--mono); font-size: 0.78rem; color: var(--muted); }
+        .mk .bar { height: 8px; background: var(--sunken); border-radius: 3px; overflow: hidden; }
+        .mk .bar i { display: block; height: 100%; border-radius: 3px; background: #e08b7c; }
+        .mk .bar i.pos { background: #6aa77f; }
+        .mk .num { font-family: var(--mono); font-size: 0.85rem; text-align: right; }
+        .mk-list { padding: 0.35rem 0 0.75rem; display: grid; gap: 0.1rem; }
+        .mk-list p { font-size: 0.8rem; color: var(--muted); margin-bottom: 0.25rem; }
+        .mk-list a { display: grid; grid-template-columns: 5rem minmax(0, 1fr) auto; gap: 0.75rem; padding: 0.3rem 0.5rem; margin: 0 -0.5rem; border-radius: 4px; text-decoration: none; color: inherit; font-size: 0.85rem; }
+        .mk-list a:hover { background: var(--hover); }
+        .mk-list a span:first-child { color: var(--faint); font-family: var(--mono); font-size: 0.78rem; }
+        .db tbody tr[data-href] { cursor: pointer; }
+        .db .sym a { color: inherit; text-decoration: none; }
+        .db .sym a:hover { text-decoration: underline; text-underline-offset: 3px; }
+
+        .goal + .goal { margin-top: 1rem; }
+        .goal-top { display: flex; justify-content: space-between; gap: 1rem; font-size: 0.9rem; margin-bottom: 0.35rem; }
+        .goal-top .num { font-family: var(--mono); font-size: 0.8rem; color: var(--muted); white-space: nowrap; }
+
+        /* Empty journal: first steps */
+        .onboard { padding: 2rem 2rem 1.75rem; margin-top: 1.25rem; }
+        .onboard h2 { font-size: 1.35rem; letter-spacing: -0.02em; }
+        .onboard p { color: var(--muted); margin-top: 0.35rem; }
+        .first-steps { list-style: none; display: grid; grid-template-columns: repeat(3, 1fr); gap: 1rem; margin-top: 1.5rem; }
+        .first-steps a {
+            display: block; height: 100%; text-decoration: none; color: inherit;
+            border: 1px solid var(--line); border-radius: 8px; padding: 1rem 1.1rem;
+            transition: border-color 0.15s, background 0.15s;
         }
+        .first-steps a:hover { border-color: var(--ink); background: var(--row); }
+        .first-steps .n { font-family: var(--mono); font-size: 0.75rem; color: var(--faint); }
+        .first-steps strong { display: block; margin: 0.35rem 0 0.2rem; }
+        .first-steps span:last-child { font-size: 0.85rem; color: var(--muted); }
 
-        /* Individual nav link — flex so icon and text sit side by side */
-        .nav-item {
-            padding: 0.75rem 1.5rem;
-            color: #d1d5db;
-            text-decoration: none;
-            display: flex;
-            align-items: center;
-            gap: 0.75rem;
-            transition: all 0.3s;
-        }
-
-        /* Active and hover state: darker background + left indigo border accent */
-        .nav-item:hover, .nav-item.active {
-            background: #374151;
-            color: white;
-            border-left: 3px solid #4F46E5;
-        }
-
-        .nav-icon { font-size: 1.25rem; }
-
-        /* ── Main content area ────────────────────────────────────────────────
-           Left margin matches the sidebar width so content doesn't hide behind it. */
-        .main-content {
-            margin-left: 260px;
-            padding: 2rem;
-        }
-
-        /* ── Top header bar ───────────────────────────────────────────────────
-           White card at the top of the content area.
-           Flexbox pushes the welcome text left and the action buttons right. */
-        .header {
-            background: white;
-            padding: 1.5rem 2rem;
-            border-radius: 10px;
-            margin-bottom: 2rem;
-            display: flex;
-            justify-content: space-between;
-            align-items: center;
-            box-shadow: 0 1px 3px rgba(0,0,0,0.1);
-        }
-
-        .header h1 { color: #1f2937; font-size: 1.75rem; }
-
-        /* Shared button base styles */
-        .btn {
-            padding: 0.625rem 1.25rem;
-            border: none;
-            border-radius: 8px;
-            cursor: pointer;
-            font-weight: 500;
-            transition: all 0.3s;
-            text-decoration: none;
-            display: inline-block;
-        }
-
-        .btn-primary { background: #4F46E5; color: white; }
-        .btn-primary:hover { background: #4338CA; }
-
-        /* User avatar circle (initials) in the header right side */
-        .user-menu { display: flex; align-items: center; gap: 1rem; }
-
-        .user-avatar {
-            width: 40px; height: 40px;
-            border-radius: 50%;
-            background: #4F46E5;
-            display: flex; align-items: center; justify-content: center;
-            color: white; font-weight: bold;
-        }
-
-        /* ── Stats grid ───────────────────────────────────────────────────────
-           Responsive grid of KPI cards.  auto-fit collapses from 4 to 2 to 1
-           column as the viewport narrows. */
-        .stats-grid {
-            display: grid;
-            grid-template-columns: repeat(auto-fit, minmax(250px, 1fr));
-            gap: 1.5rem;
-            margin-bottom: 2rem;
-        }
-
-        /* Individual stat card — white with a subtle shadow */
-        .stat-card {
-            background: white;
-            padding: 1.5rem;
-            border-radius: 10px;
-            box-shadow: 0 1px 3px rgba(0,0,0,0.1);
-        }
-
-        /* Row inside the card: title on the left, coloured icon on the right */
-        .stat-header { display: flex; justify-content: space-between; align-items: center; margin-bottom: 1rem; }
-        .stat-title  { color: #6b7280; font-size: 0.875rem; font-weight: 500; }
-
-        /* Small icon badge — coloured square with an emoji inside */
-        .stat-icon {
-            width: 40px; height: 40px;
-            border-radius: 8px;
-            display: flex; align-items: center; justify-content: center;
-            font-size: 1.25rem;
-        }
-
-        /* Four colour variants for the four KPI cards */
-        .stat-icon.blue   { background: #dbeafe; color: #2563eb; }
-        .stat-icon.green  { background: #d1fae5; color: #059669; }
-        .stat-icon.purple { background: #e9d5ff; color: #7c3aed; }
-        .stat-icon.orange { background: #fed7aa; color: #ea580c; }
-
-        /* Large bold number — the primary metric value */
-        .stat-value { font-size: 2rem; font-weight: bold; color: #1f2937; margin-bottom: 0.25rem; }
-
-        /* Secondary line below the value — context text (e.g. "12 wins / 3 losses") */
-        .stat-change          { font-size: 0.875rem; }
-        .stat-change.positive { color: #059669; } /* Green for profitable context */
-        .stat-change.negative { color: #dc2626; } /* Red for loss context */
-
-        /* ── Content grid ─────────────────────────────────────────────────────
-           Two columns: recent trades table (2/3) + quick actions (1/3).
-           Stacks to a single column on narrower screens. */
-        .content-grid {
-            display: grid;
-            grid-template-columns: 2fr 1fr;
-            gap: 1.5rem;
-            margin-bottom: 2rem;
-        }
-
-        /* Generic white card used for both the trades table and quick actions */
-        .card { background: white; padding: 1.5rem; border-radius: 10px; box-shadow: 0 1px 3px rgba(0,0,0,0.1); }
-
-        .card-header { display: flex; justify-content: space-between; align-items: center; margin-bottom: 1.5rem; }
-        .card-title  { font-size: 1.25rem; font-weight: 600; color: #1f2937; }
-
-        /* "View all →" link in the card header */
-        .card-action { color: #4F46E5; text-decoration: none; font-size: 0.875rem; font-weight: 500; }
-        .card-action:hover { text-decoration: underline; }
-
-        /* ── Recent trades table ─────────────────────────────────────────────
-           border-collapse removes the gap between cell borders. */
-        .trades-table { width: 100%; border-collapse: collapse; }
-        .trades-table th {
-            text-align: left;
-            padding: 0.75rem;
-            border-bottom: 2px solid #e5e7eb;
-            color: #6b7280;
-            font-weight: 600;
-            font-size: 0.875rem;
-        }
-        .trades-table td { padding: 0.75rem; border-bottom: 1px solid #f3f4f6; }
-        .trades-table tr:hover { background: #f9fafb; }
-
-        /* ── Result badges ────────────────────────────────────────────────────
-           Small coloured pill labels for "Win" and "Loss" in the table. */
-        .badge         { padding: 0.25rem 0.75rem; border-radius: 12px; font-size: 0.75rem; font-weight: 600; }
-        .badge.win     { background: #d1fae5; color: #059669; } /* Green for wins */
-        .badge.loss    { background: #fee2e2; color: #dc2626; } /* Red for losses */
-
-        /* ── Quick actions panel ──────────────────────────────────────────────
-           Vertical stack of large clickable buttons that link to key pages. */
-        .quick-actions { display: flex; flex-direction: column; gap: 1rem; }
-
-        .quick-action-btn {
-            padding: 1rem;
-            background: #f9fafb;
-            border: 2px solid #e5e7eb;
-            border-radius: 8px;
-            cursor: pointer;
-            transition: all 0.3s;
-            text-align: left;
-            font-weight: 500;
-            color: #374151;
-            text-decoration: none;
-            display: block;
-        }
-
-        .quick-action-btn:hover { border-color: #4F46E5; background: white; }
-
-        /* ── Loading and empty states ─────────────────────────────────────────
-           Shown while data is being fetched, or when there are no trades yet. */
-        .loading     { text-align: center; padding: 2rem; color: #6b7280; }
-        .empty-state { text-align: center; padding: 3rem; color: #6b7280; }
-
-        /* ── Responsive breakpoints ───────────────────────────────────────────
-           Below 1024px: content grid becomes a single column.
-           Below 768px:  sidebar collapses to icon-only mode (70px wide). */
-        @media (max-width: 1024px) { .content-grid { grid-template-columns: 1fr; } }
-
-        @media (max-width: 768px) {
-            .sidebar { width: 70px; }
-            .main-content { margin-left: 70px; }
-            .nav-item span { display: none; } /* Hide text labels, show only icons */
-        }
+        @media (max-width: 1000px) { .grid { grid-template-columns: minmax(0, 1fr); } }
+        @media (max-width: 700px) { .first-steps { grid-template-columns: 1fr; } .mk summary { grid-template-columns: minmax(0, 1fr) 2rem 5.5rem; } .mk .bar { display: none; } }
     </style>
 </head>
-<body>
+<body class="app">
 
-    <!-- ── Sidebar navigation ──────────────────────────────────────────────────
-         Fixed on the left. "active" class on the Dashboard item highlights it.
-         The logout link calls the logout() function instead of linking to a page. -->
-    <div class="sidebar">
-        <div class="logo"><h2>Trade Notion</h2></div>
+    <aside class="sidebar" id="sidebar" data-page="dashboard"></aside>
 
-        <div class="nav-section">
-            <div class="nav-section-title">Main</div>
-            <a href="/dashboard.html" class="nav-item active">
-                <span class="nav-icon">📊</span><span>Dashboard</span>
-            </a>
-            <a href="/trades.html" class="nav-item">
-                <span class="nav-icon">📝</span><span>Trade Journal</span>
-            </a>
-            <a href="/analytics.html" class="nav-item">
-                <span class="nav-icon">📈</span><span>Analytics</span>
-            </a>
+    <main class="main">
+        <div class="page">
+            <header class="page-head">
+                <div>
+                    <div class="crumb" id="today"></div>
+                    <h1 id="greeting">Welcome back.</h1>
+                    <p class="sub" id="summary">Loading your journal…</p>
+                </div>
+                <div class="page-actions">
+                    <a href="/trades" class="btn-secondary">Open journal</a>
+                    <a href="/new-trade" class="btn">New trade<span class="arr" aria-hidden="true">→</span></a>
+                </div>
+            </header>
+
+            <!-- Shown instead of everything below when there are no trades yet -->
+            <section class="card onboard" id="onboard" hidden>
+                <h2>Your journal is empty.</h2>
+                <p>Three ways to start. The numbers on this page fill in as soon as you log a trade.</p>
+                <ol class="first-steps">
+                    <li><a href="/new-trade"><span class="n">01</span><strong>Log a trade</strong><span>Symbol, side, prices and how you felt going in.</span></a></li>
+                    <li><a href="/trades"><span class="n">02</span><strong>Import past trades</strong><span>Bring your history in from a CSV file on the Journal page.</span></a></li>
+                    <li><a href="/goals"><span class="n">03</span><strong>Set a goal</strong><span>Profit, win rate, consistency or max drawdown.</span></a></li>
+                </ol>
+            </section>
+
+            <div id="content" hidden>
+                <div class="stats" id="stats"></div>
+
+                <div class="grid">
+                    <div class="col">
+                        <section class="card">
+                            <div class="card-head"><h2 class="card-title">Equity curve</h2><span class="card-note" id="eqNote"></span></div>
+                            <div class="equity" id="equity"></div>
+                            <div class="eq-axis" id="eqAxis"></div>
+                        </section>
+
+                        <section class="card">
+                            <div class="card-head"><h2 class="card-title">What mistakes cost</h2><span class="card-note has-tip" tabindex="0">how it's counted<span class="tip end" role="tooltip">Net P&amp;L of the trades tagged with each mistake. A trade with two tags counts under both.</span></span></div>
+                            <div class="card-body" id="mistakes"></div>
+                        </section>
+
+                        <section class="card">
+                            <div class="card-head"><h2 class="card-title">Recent trades</h2><a href="/trades" class="card-link">All trades <span class="arr" aria-hidden="true">→</span></a></div>
+                            <div class="table-wrap" id="recent"></div>
+                        </section>
+                    </div>
+
+                    <div class="col">
+                        <section class="card">
+                            <div class="card-head"><h2 class="card-title">Last 7 days</h2><span class="card-note" id="weekRange"></span></div>
+                            <div class="card-body">
+                                <div class="week" id="week"></div>
+                                <div class="week-labels" id="weekLabels"></div>
+                                <div class="week-sum" id="weekSum"></div>
+                            </div>
+                        </section>
+
+                        <section class="card">
+                            <div class="card-head"><h2 class="card-title">By emotion before</h2><a href="/analytics" class="card-link">Analytics <span class="arr" aria-hidden="true">→</span></a></div>
+                            <div class="card-body emo-list" id="emotions"></div>
+                        </section>
+
+                        <section class="card">
+                            <div class="card-head"><h2 class="card-title">Goals</h2><a href="/goals" class="card-link">Manage <span class="arr" aria-hidden="true">→</span></a></div>
+                            <div class="card-body" id="goals"><div class="note">Loading…</div></div>
+                        </section>
+                    </div>
+                </div>
+            </div>
         </div>
+    </main>
 
-        <div class="nav-section">
-            <div class="nav-section-title">Tools</div>
-            <a href="/calendar.html" class="nav-item">
-                <span class="nav-icon">📅</span><span>Calendar</span>
-            </a>
-            <a href="/reports.html" class="nav-item">
-                <span class="nav-icon">📄</span><span>Reports</span>
-            </a>
-            <a href="/goals.html" class="nav-item">
-                <span class="nav-icon">🎯</span><span>Goals</span>
-            </a>
-        </div>
-
-        <div class="nav-section">
-            <div class="nav-section-title">Account</div>
-            <a href="/settings.html" class="nav-item">
-                <span class="nav-icon">⚙️</span><span>Settings</span>
-            </a>
-            <!-- onclick="logout()" clears the token and redirects to login -->
-            <a href="#" class="nav-item" onclick="logout()">
-                <span class="nav-icon">🚪</span><span>Logout</span>
-            </a>
-        </div>
-    </div>
-
-    <!-- ── Main content area ────────────────────────────────────────────────── -->
-    <div class="main-content">
-
-        <!-- Top header: personalised welcome + Add Trade button + avatar -->
-        <div class="header">
-            <div>
-                <!-- userName is populated by loadUserInfo() from /api/auth/me -->
-                <h1>Welcome back, <span id="userName">Trader</span>!</h1>
-                <p style="color: #6b7280; margin-top: 0.25rem;">Here's your trading overview</p>
-            </div>
-            <div class="user-menu">
-                <a href="/new-trade.html" class="btn btn-primary">+ Add Trade</a>
-                <!-- Avatar shows first initial of the user's name -->
-                <div class="user-avatar" id="userAvatar">T</div>
-            </div>
-        </div>
-
-        <!-- ── KPI stat cards ─────────────────────────────────────────────────
-             Each card shows one performance metric.
-             The id attributes are used by loadStats() to inject live values. -->
-        <div class="stats-grid">
-
-            <!-- Total P&L — sum of all trade profits and losses -->
-            <div class="stat-card">
-                <div class="stat-header">
-                    <span class="stat-title">Total P&L</span>
-                    <div class="stat-icon green">💰</div>
-                </div>
-                <div class="stat-value" id="totalPL">$0.00</div>
-                <div class="stat-change" id="plChange">Loading...</div>
-            </div>
-
-            <!-- Win Rate — percentage of trades that were profitable -->
-            <div class="stat-card">
-                <div class="stat-header">
-                    <span class="stat-title">Win Rate</span>
-                    <div class="stat-icon blue">📊</div>
-                </div>
-                <div class="stat-value" id="winRate">0%</div>
-                <div class="stat-change" id="winRateDetail">Loading...</div>
-            </div>
-
-            <!-- Total Trades — count of all journal entries -->
-            <div class="stat-card">
-                <div class="stat-header">
-                    <span class="stat-title">Total Trades</span>
-                    <div class="stat-icon purple">📝</div>
-                </div>
-                <div class="stat-value" id="totalTrades">0</div>
-                <div class="stat-change" id="tradesDetail">Loading...</div>
-            </div>
-
-            <!-- Profit Factor — gross wins divided by gross losses (>1 = profitable system) -->
-            <div class="stat-card">
-                <div class="stat-header">
-                    <span class="stat-title">Profit Factor</span>
-                    <div class="stat-icon orange">⚖️</div>
-                </div>
-                <div class="stat-value" id="profitFactor">0.00</div>
-                <div class="stat-change" id="profitFactorDetail">Loading...</div>
-            </div>
-
-        </div>
-
-        <!-- ── Two-column content grid ────────────────────────────────────────
-             Left: recent trades table  |  Right: quick action buttons -->
-        <div class="content-grid">
-
-            <!-- Recent trades table — shows the 5 most recent entries -->
-            <div class="card">
-                <div class="card-header">
-                    <h2 class="card-title">Recent Trades</h2>
-                    <a href="/trades.html" class="card-action">View all →</a>
-                </div>
-                <!-- Container replaced by a <table> or empty-state by loadRecentTrades() -->
-                <div id="recentTradesContainer">
-                    <div class="loading">Loading trades...</div>
-                </div>
-            </div>
-
-            <!-- Quick actions — large buttons linking to the most common pages -->
-            <div class="card">
-                <div class="card-header">
-                    <h2 class="card-title">Quick Actions</h2>
-                </div>
-                <div class="quick-actions">
-                    <a href="/new-trade.html" class="quick-action-btn">📝 Log New Trade</a>
-                    <a href="/analytics.html" class="quick-action-btn">📊 View Analytics</a>
-                    <a href="/reports.html"   class="quick-action-btn">📄 Generate Report</a>
-                    <a href="/goals.html"     class="quick-action-btn">🎯 Set Goals</a>
-                    <a href="/settings.html"  class="quick-action-btn">⚙️ Account Settings</a>
-                </div>
-            </div>
-
-        </div>
-    </div>
-
-    <script>
-        /*
-         * Auth guard — runs immediately on page load.
-         * If there is no JWT in localStorage, the user is not logged in.
-         * Redirect them to the login page before any API calls are made.
-         */
-        const token = localStorage.getItem('token');
-        // Map currency codes to their symbols for formatting P&L values
-        const CURRENCY_SYM = { usd:'$', eur:'€', gbp:'£', jpy:'¥' };
-        const sym = CURRENCY_SYM[localStorage.getItem('currency') || 'usd'] || '$';
-        if (!token) {
-            window.location.href = '/login.html';
-        }
-
-        /*
-         * logout() — clears the stored token and sends the user back to login.
-         * Called by the sidebar "Logout" link via onclick.
-         */
-        function logout() {
-            localStorage.removeItem('token');
-            window.location.href = '/login.html';
-        }
-
-        /*
-         * loadUserInfo()
-         * ─────────────────────────────────────────────────────────────────────
-         * Fetches the current user's profile from /api/auth/me.
-         * Updates the welcome headline with their first name and sets the
-         * avatar circle to their first initial.
-         */
-        async function loadUserInfo() {
-            try {
-                const response = await fetch('/api/auth/me', {
-                    headers: { 'Authorization': `Bearer ${token}` }
-                });
-
-                if (response.ok) {
-                    const data     = await response.json();
-                    const userName = data.user.name.split(' ')[0]; // First name only
-                    document.getElementById('userName').textContent    = userName;
-                    document.getElementById('userAvatar').textContent  = userName.charAt(0).toUpperCase();
-                }
-            } catch (error) {
-                console.error('Error loading user:', error);
-            }
-        }
-
-        /*
-         * loadStats()
-         * ─────────────────────────────────────────────────────────────────────
-         * Fetches all-time performance statistics from /api/trades/stats/overview.
-         * Injects the values into the four KPI stat cards.
-         *
-         * fmt() — formats a number to always show two decimal places and adds
-         *         thousands separators (e.g. 12345.6 → "12,345.60").
-         */
-        async function loadStats() {
-            try {
-                const response = await fetch('/api/trades/stats/overview', {
-                    headers: { 'Authorization': `Bearer ${token}` }
-                });
-
-                if (response.ok) {
-                    const data  = await response.json();
-                    const stats = data.stats;
-
-                    // Helper: format a number as a locale-aware decimal string
-                    const fmt = n => Math.abs(n).toLocaleString('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 2 });
-
-                    // ── Total P&L card ────────────────────────────────────────
-                    const totalPL = parseFloat(stats.totalPL);
-                    // Show a leading minus sign for losses (the fmt helper uses Math.abs)
-                    document.getElementById('totalPL').textContent = `${totalPL < 0 ? '-' : ''}${sym}${fmt(totalPL)}`;
-                    // Colour the value green for profit, red for loss
-                    document.getElementById('totalPL').style.color = totalPL >= 0 ? '#059669' : '#dc2626';
-                    document.getElementById('plChange').textContent  = `${stats.wins} wins / ${stats.losses} losses`;
-                    document.getElementById('plChange').className    = totalPL >= 0 ? 'stat-change positive' : 'stat-change negative';
-
-                    // ── Win Rate card ─────────────────────────────────────────
-                    document.getElementById('winRate').textContent      = `${stats.winRate}%`;
-                    document.getElementById('winRateDetail').textContent = `${stats.wins} wins / ${stats.totalTrades} trades`;
-
-                    // ── Total Trades card ─────────────────────────────────────
-                    document.getElementById('totalTrades').textContent  = stats.totalTrades;
-                    document.getElementById('tradesDetail').textContent = 'All time performance';
-
-                    // ── Profit Factor card ─────────────────────────────────────
-                    document.getElementById('profitFactor').textContent      = parseFloat(stats.profitFactor).toFixed(2);
-                    // Show expectancy (expected $ per trade) as the secondary line
-                    document.getElementById('profitFactorDetail').textContent = `Expectancy: ${sym}${fmt(parseFloat(stats.expectancy))}`;
-                } else {
-                    // ── API returned an error — show dashes in all stat fields ──
-                    ['totalPL','winRate','totalTrades','profitFactor'].forEach(id => {
-                        document.getElementById(id).textContent = '—';
-                    });
-                    document.getElementById('plChange').textContent = 'Could not load stats';
-                }
-            } catch (error) {
-                // ── Network error — show error message ────────────────────────
-                console.error('Error loading stats:', error);
-                ['totalPL','winRate','totalTrades','profitFactor'].forEach(id => {
-                    document.getElementById(id).textContent = '—';
-                });
-                document.getElementById('plChange').textContent = 'Error loading stats';
-            }
-        }
-
-        /*
-         * loadRecentTrades()
-         * ─────────────────────────────────────────────────────────────────────
-         * Fetches all trades and renders the first 5 in an HTML table.
-         * If there are no trades yet, shows an empty-state message with a CTA.
-         * P&L values are coloured green (profit) or red (loss).
-         */
-        async function loadRecentTrades() {
-            try {
-                const response = await fetch('/api/trades?limit=5', {
-                    headers: { 'Authorization': `Bearer ${token}` }
-                });
-
-                if (response.ok) {
-                    const data   = await response.json();
-                    const trades = data.trades;
-
-                    if (trades.length === 0) {
-                        // No trades yet — prompt the user to log their first trade
-                        document.getElementById('recentTradesContainer').innerHTML = `
-                            <div class="empty-state">
-                                <p>No trades yet. Start by adding your first trade!</p>
-                            </div>`;
-                        return;
-                    }
-
-                    // Build a table showing the 5 most recent trades
-                    // Each row: Date | Symbol | Direction | P&L (coloured) | Result badge
-                    const tableHTML = `
-                        <table class="trades-table">
-                            <thead>
-                                <tr>
-                                    <th>Date</th><th>Symbol</th><th>Type</th>
-                                    <th>P&L</th><th>Status</th>
-                                </tr>
-                            </thead>
-                            <tbody>
-                                ${trades.slice(0, 5).map(trade => {
-                                    const date    = new Date(trade.date).toLocaleDateString('en-US', { month: 'short', day: 'numeric', year: 'numeric' });
-                                    const pl      = parseFloat(trade.profitLoss);
-                                    const plColor = pl >= 0 ? '#059669' : '#dc2626';
-                                    return `
-                                        <tr>
-                                            <td>${date}</td>
-                                            <td><strong>${trade.symbol}</strong></td>
-                                            <td>${(trade.direction || '').charAt(0).toUpperCase() + (trade.direction || '').slice(1)}</td>
-                                            <td style="color:${plColor};font-weight:600;">
-                                                ${pl >= 0 ? '+' : '-'}${sym}${Math.abs(pl).toLocaleString('en-US',{minimumFractionDigits:2,maximumFractionDigits:2})}
-                                            </td>
-                                            <td><span class="badge ${trade.result}">${(trade.result||'').charAt(0).toUpperCase()+(trade.result||'').slice(1)}</span></td>
-                                        </tr>`;
-                                }).join('')}
-                            </tbody>
-                        </table>`;
-
-                    document.getElementById('recentTradesContainer').innerHTML = tableHTML;
-                }
-            } catch (error) {
-                console.error('Error loading trades:', error);
-                document.getElementById('recentTradesContainer').innerHTML = `
-                    <div class="empty-state"><p>Error loading trades. Please refresh the page.</p></div>`;
-            }
-        }
-
-        /*
-         * Page startup — run all three data-loading functions in parallel.
-         * They are independent of each other so there is no need to await one
-         * before starting the next.
-         */
-        loadUserInfo();
-        loadStats();
-        loadRecentTrades();
-    </script>
+    <script src="/js/actions.js"></script>
+    <script src="/js/shell.js"></script>
+    <script src="/js/ui.js"></script>
+    <script src="/js/dashboard.js"></script>
 </body>
 </html>

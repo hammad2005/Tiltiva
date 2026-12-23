@@ -3,915 +3,117 @@
 <head>
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <link rel="icon" href="/favicon.svg" type="image/svg+xml">
     <title>Reports - Trade Notion</title>
 
     <!--
-        reports.html — CSV report generator
-        =====================================
-        This page lets the user generate and download CSV reports of their trade data.
-        All report building happens entirely client-side: trades are fetched from the
-        API, processed in JavaScript, and downloaded as a .csv file via a Blob URL.
-        Nothing is stored server-side.
-
-        Page sections:
-          1. Report generator card — choose report type + date range, then click Generate.
-          2. Report template cards — clickable shortcuts that pre-fill the form and
-             immediately generate the chosen report type with All Time data.
-          3. Recent reports list — reports generated this browser session are stored
-             in sessionStorage so they can be re-downloaded without regenerating.
-
-        Report types (all produce .csv files):
-          - Performance Summary — key metrics (win rate, P&L, profit factor, expectancy, etc.)
-          - Detailed Trade Analysis — one row per trade with all field values
-          - Monthly Overview — aggregated stats per calendar month
-          - Strategy Breakdown — aggregated stats grouped by strategy name
-          - Risk Analysis — max drawdown, consecutive losses, largest single win/loss
-
-        Date filtering:
-          - week / month / quarter / year — relative to today (last N days)
-          - custom — shows start/end date pickers, filters inclusively between them
-          - all — no filter applied
-
-        Auth:
-          JWT is read from localStorage; if missing, redirects to /login.html.
+        reports.html — served at GET /reports: pick a report and a period, see the exact
+        rows in a live preview, download as CSV. Built in the browser from GET /api/trades.
+        Logic: /js/reports.js. Shell: /css/app.css + /js/shell.js.
     -->
 
+    <link rel="preconnect" href="https://fonts.googleapis.com">
+    <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+    <link href="https://fonts.googleapis.com/css2?family=DM+Mono:wght@400;500&family=DM+Sans:opsz,wght@9..40,400;9..40,500;9..40,600;9..40,700&display=swap" rel="stylesheet">
+    <script src="/js/theme-init.js"></script>
+    <link rel="stylesheet" href="/css/theme.css">
+    <link rel="stylesheet" href="/css/app.css">
     <style>
-        /* Remove default browser margins/padding and use border-box sizing throughout */
-        * {
-            margin: 0;
-            padding: 0;
-            box-sizing: border-box;
-        }
+        .builder { display: grid; grid-template-columns: 300px minmax(0, 1fr); }
+        .opts { padding: 1.25rem; border-right: 1px solid var(--line); display: flex; flex-direction: column; gap: 1.25rem; }
+        .opt-h { font-size: 0.75rem; font-family: var(--mono); color: var(--faint); text-transform: uppercase; letter-spacing: 0.06em; margin-bottom: 0.5rem; }
+        .types { display: grid; gap: 0.25rem; }
+        .type { position: relative; display: block; padding: 0.55rem 0.7rem; border-radius: 6px; cursor: pointer; transition: background 0.12s; }
+        .type input { position: absolute; opacity: 0; width: 1px; height: 1px; }
+        .type strong { display: block; font-size: 0.9rem; font-weight: 500; }
+        .type span { display: block; font-size: 0.78rem; color: var(--muted); margin-top: 0.05rem; }
+        .type:hover { background: var(--hover); }
+        .type:has(input:checked) { background: var(--sunken); box-shadow: inset 2px 0 0 var(--ink); }
+        .type:has(input:focus-visible) { outline: 2px solid var(--ink); outline-offset: 1px; }
+        .ranges { display: grid; grid-template-columns: repeat(3, 1fr); gap: 2px; }
+        .custom { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); gap: 0.5rem; margin-top: 0.6rem; }
+        .app .custom input { min-width: 0; padding-left: 0.5rem; padding-right: 0.35rem; font-size: 0.82rem; }
+        .custom[hidden] { display: none; }
+        .opts .btn { justify-content: center; }
 
-        body {
-            font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, Oxygen, Ubuntu, Cantarell, sans-serif;
-            background: #f3f4f6;
-        }
+        .preview { min-width: 0; display: flex; flex-direction: column; }
+        .preview .card-head { border-bottom: 0; }
+        .preview .table-wrap { max-height: 420px; overflow: auto; }
+        .preview .db th { position: sticky; top: 0; background: var(--surface); z-index: 1; }
+        .preview .db td { max-width: 18rem; overflow: hidden; text-overflow: ellipsis; }
+        .preview-foot { margin-top: auto; padding: 0.6rem 1.25rem; border-top: 1px solid var(--line); font-size: 0.78rem; color: var(--faint); }
+        #status { font-size: 0.82rem; color: var(--muted); min-height: 1.2em; }
 
-        /* ── Sidebar ──────────────────────────────────────────────────────────
-           Fixed dark left panel shared with all other dashboard pages */
-        .sidebar {
-            position: fixed;
-            left: 0;
-            top: 0;
-            bottom: 0;
-            width: 260px;
-            background: #1f2937;
-            color: white;
-            padding: 2rem 0;
-            overflow-y: auto;
-        }
+        .recent { margin-top: 2rem; }
+        .recent .db td:last-child { text-align: right; }
 
-        .logo {
-            padding: 0 1.5rem;
-            margin-bottom: 2rem;
-        }
-
-        .logo h2 {
-            color: #4F46E5;
-            font-size: 1.5rem;
-        }
-
-        .nav-section { margin-bottom: 2rem; }
-
-        .nav-section-title {
-            padding: 0 1.5rem;
-            color: #9ca3af;
-            font-size: 0.75rem;
-            font-weight: 600;
-            text-transform: uppercase;
-            margin-bottom: 0.5rem;
-        }
-
-        .nav-item {
-            padding: 0.75rem 1.5rem;
-            color: #d1d5db;
-            text-decoration: none;
-            display: flex;
-            align-items: center;
-            gap: 0.75rem;
-            transition: all 0.3s;
-        }
-
-        /* Active and hovered links: dark background + indigo left border */
-        .nav-item:hover,
-        .nav-item.active {
-            background: #374151;
-            color: white;
-            border-left: 3px solid #4F46E5;
-        }
-
-        .nav-icon { font-size: 1.25rem; }
-
-        /* Main content area — pushed right of the 260px sidebar */
-        .main-content {
-            margin-left: 260px;
-            padding: 2rem;
-        }
-
-        /* White page-header card */
-        .header {
-            background: white;
-            padding: 1.5rem 2rem;
-            border-radius: 10px;
-            margin-bottom: 2rem;
-            box-shadow: 0 1px 3px rgba(0,0,0,0.1);
-        }
-
-        .header h1 {
-            color: #1f2937;
-            font-size: 1.75rem;
-            margin-bottom: 0.5rem;
-        }
-
-        /* ── Report generator card ────────────────────────────────────────────
-           White card containing the type/range dropdowns, optional date pickers,
-           a status message line, and the Generate button. */
-        .report-generator {
-            background: white;
-            padding: 2rem;
-            border-radius: 10px;
-            margin-bottom: 2rem;
-            box-shadow: 0 1px 3px rgba(0,0,0,0.1);
-        }
-
-        .generator-title {
-            font-size: 1.25rem;
-            font-weight: 600;
-            color: #1f2937;
-            margin-bottom: 1.5rem;
-        }
-
-        /* Auto-fit grid for the filter controls — wraps on narrow screens */
-        .form-grid {
-            display: grid;
-            grid-template-columns: repeat(auto-fit, minmax(250px, 1fr));
-            gap: 1.5rem;
-            margin-bottom: 1.5rem;
-        }
-
-        .form-group {
-            display: flex;
-            flex-direction: column;
-            gap: 0.5rem;
-        }
-
-        label {
-            color: #374151;
-            font-weight: 500;
-            font-size: 0.9rem;
-        }
-
-        select, input {
-            padding: 0.75rem;
-            border: 2px solid #e5e7eb;
-            border-radius: 8px;
-            font-size: 1rem;
-            transition: border-color 0.3s;
-        }
-
-        select:focus, input:focus {
-            outline: none;
-            border-color: #4F46E5;
-        }
-
-        /* Shared button base */
-        .btn {
-            padding: 0.75rem 2rem;
-            border: none;
-            border-radius: 8px;
-            cursor: pointer;
-            font-weight: 600;
-            transition: all 0.3s;
-        }
-
-        /* Filled indigo button — used for the Generate action */
-        .btn-primary {
-            background: #4F46E5;
-            color: white;
-        }
-
-        .btn-primary:hover {
-            background: #4338CA;
-        }
-
-        /* ── Report template cards grid ───────────────────────────────────────
-           Clickable cards that act as shortcuts: clicking one pre-selects that
-           report type and immediately triggers generateReport(). */
-        .reports-grid {
-            display: grid;
-            grid-template-columns: repeat(auto-fill, minmax(350px, 1fr));
-            gap: 1.5rem;
-        }
-
-        /* Each template card lifts slightly on hover as a click affordance */
-        .report-card {
-            background: white;
-            padding: 1.5rem;
-            border-radius: 10px;
-            box-shadow: 0 1px 3px rgba(0,0,0,0.1);
-            transition: transform 0.3s, box-shadow 0.3s;
-            cursor: pointer;
-        }
-
-        .report-card:hover {
-            transform: translateY(-5px);
-            box-shadow: 0 10px 30px rgba(0,0,0,0.15);
-        }
-
-        /* Header row inside each card: title/description on left, icon on right */
-        .report-header {
-            display: flex;
-            justify-content: space-between;
-            align-items: start;
-            margin-bottom: 1rem;
-        }
-
-        /* Square icon badge in the top-right of each template card */
-        .report-icon {
-            width: 50px;
-            height: 50px;
-            border-radius: 10px;
-            display: flex;
-            align-items: center;
-            justify-content: center;
-            font-size: 1.5rem;
-        }
-
-        /* Four colour variants for the icon badges */
-        .report-icon.blue   { background: #dbeafe; }
-        .report-icon.green  { background: #d1fae5; }
-        .report-icon.purple { background: #e9d5ff; }
-        .report-icon.orange { background: #fed7aa; }
-
-        .report-title {
-            font-size: 1.25rem;
-            font-weight: 600;
-            color: #1f2937;
-            margin-bottom: 0.5rem;
-        }
-
-        .report-description {
-            color: #6b7280;
-            font-size: 0.9rem;
-            margin-bottom: 1rem;
-        }
-
-        /* Footer row at the bottom of each card: tag on left, CTA hint on right */
-        .report-meta {
-            display: flex;
-            justify-content: space-between;
-            padding-top: 1rem;
-            border-top: 2px solid #f3f4f6;
-            font-size: 0.875rem;
-            color: #6b7280;
-        }
-
-        /* ── Recent reports list ──────────────────────────────────────────────
-           Shows reports generated in the current browser session.
-           Stored in sessionStorage — cleared when the tab closes. */
-        .recent-reports {
-            background: white;
-            padding: 2rem;
-            border-radius: 10px;
-            margin-top: 2rem;
-            box-shadow: 0 1px 3px rgba(0,0,0,0.1);
-        }
-
-        .recent-title {
-            font-size: 1.25rem;
-            font-weight: 600;
-            color: #1f2937;
-            margin-bottom: 1.5rem;
-        }
-
-        /* Individual recent report row — title + generation time on left, Download button right */
-        .report-item {
-            padding: 1rem;
-            border-bottom: 1px solid #f3f4f6;
-            display: flex;
-            justify-content: space-between;
-            align-items: center;
-            transition: background 0.3s;
-        }
-
-        .report-item:hover {
-            background: #f9fafb;
-        }
-
-        .report-info h4 {
-            color: #1f2937;
-            margin-bottom: 0.25rem;
-        }
-
-        .report-info p {
-            font-size: 0.875rem;
-            color: #6b7280;
-        }
-
-        .report-actions {
-            display: flex;
-            gap: 0.5rem;
-        }
-
-        /* Small action button used on the recent-report rows */
-        .action-btn {
-            padding: 0.5rem 1rem;
-            background: #f3f4f6;
-            border: none;
-            border-radius: 6px;
-            cursor: pointer;
-            font-size: 0.875rem;
-            transition: all 0.3s;
-        }
-
-        .action-btn:hover {
-            background: #e5e7eb;
-        }
-
-        /* ── Responsive ───────────────────────────────────────────────────────
-           Collapse sidebar to icon-only on narrow viewports */
-        @media (max-width: 768px) {
-            .sidebar { width: 70px; }
-            .main-content { margin-left: 70px; }
-            .nav-item span { display: none; }
-        }
+        @media (max-width: 900px) { .builder { grid-template-columns: minmax(0, 1fr); } .opts { border-right: 0; border-bottom: 1px solid var(--line); } }
     </style>
 </head>
-<body>
+<body class="app">
 
-    <!-- ── Sidebar navigation ──────────────────────────────────────────────────
-         Fixed dark left panel. "Reports" has the .active class for this page. -->
-    <div class="sidebar">
-        <div class="logo">
-            <h2>Trade Notion</h2>
-        </div>
+    <aside class="sidebar" id="sidebar" data-page="reports"></aside>
 
-        <div class="nav-section">
-            <div class="nav-section-title">Main</div>
-            <a href="/dashboard.html" class="nav-item"><span class="nav-icon">📊</span><span>Dashboard</span></a>
-            <a href="/trades.html"    class="nav-item"><span class="nav-icon">📝</span><span>Trade Journal</span></a>
-            <a href="/analytics.html" class="nav-item"><span class="nav-icon">📈</span><span>Analytics</span></a>
-        </div>
-
-        <div class="nav-section">
-            <div class="nav-section-title">Tools</div>
-            <a href="/calendar.html" class="nav-item"><span class="nav-icon">📅</span><span>Calendar</span></a>
-            <!-- Active — this is the current page -->
-            <a href="/reports.html"  class="nav-item active"><span class="nav-icon">📄</span><span>Reports</span></a>
-            <a href="/goals.html"    class="nav-item"><span class="nav-icon">🎯</span><span>Goals</span></a>
-        </div>
-
-        <div class="nav-section">
-            <div class="nav-section-title">Account</div>
-            <a href="/settings.html" class="nav-item"><span class="nav-icon">⚙️</span><span>Settings</span></a>
-            <a href="#" class="nav-item" onclick="logout()"><span class="nav-icon">🚪</span><span>Logout</span></a>
-        </div>
-    </div>
-
-    <div class="main-content">
-
-        <!-- Page header — title and subtitle only, no action buttons -->
-        <div class="header">
-            <h1>Reports</h1>
-            <p style="color: #6b7280; margin-top: 0.25rem;">Generate and download custom trading reports</p>
-        </div>
-
-        <!-- ── Report generator card ──────────────────────────────────────────
-             The user picks a type and date range, then clicks Generate.
-             Custom Range shows two hidden date pickers (start + end).
-             #generateStatus shows progress/result text during generation. -->
-        <div class="report-generator">
-            <h2 class="generator-title">Generate New Report</h2>
-            <div class="form-grid">
-                <!-- Report type — determines which build*() function is called -->
-                <div class="form-group">
-                    <label>Report Type</label>
-                    <select id="reportType">
-                        <option value="performance">Performance Summary</option>
-                        <option value="detailed">Detailed Trade Analysis</option>
-                        <option value="monthly">Monthly Overview</option>
-                        <option value="strategy">Strategy Breakdown</option>
-                        <option value="risk">Risk Analysis</option>
-                    </select>
+    <main class="main">
+        <div class="page">
+            <header class="page-head">
+                <div>
+                    <div class="crumb">Reports</div>
+                    <h1>Reports.</h1>
+                    <p class="sub">Your journal as a CSV, for a spreadsheet, a coach or your accountant.</p>
                 </div>
+            </header>
 
-                <!-- Date range — controls which trades are included in the report -->
-                <div class="form-group">
-                    <label>Date Range</label>
-                    <select id="dateRange">
-                        <option value="week">Last 7 Days</option>
-                        <option value="month">Last 30 Days</option>
-                        <option value="quarter">Last 3 Months</option>
-                        <option value="year">Last Year</option>
-                        <option value="all">All Time</option>
-                        <!-- Selecting "custom" reveals the two date pickers below -->
-                        <option value="custom">Custom Range</option>
-                    </select>
-                </div>
-
-                <!-- Start and end date pickers — hidden until "Custom Range" is selected -->
-                <div class="form-group" id="customRangeGroup" style="display:none;">
-                    <label>Start Date</label>
-                    <input type="date" id="startDate">
-                </div>
-                <div class="form-group" id="customRangeGroup2" style="display:none;">
-                    <label>End Date</label>
-                    <input type="date" id="endDate">
-                </div>
-            </div>
-
-            <!-- Status line: shows "Fetching…", "Building…", "✅ Exported N trades", or "❌ error" -->
-            <div id="generateStatus" style="margin-bottom:1rem;color:#6b7280;font-size:0.9rem;display:none;"></div>
-
-            <!-- Generate button — disabled while the async generation is in progress -->
-            <button class="btn btn-primary" id="generateBtn" onclick="generateReport()">📥 Generate & Download CSV</button>
-        </div>
-
-        <!-- ── Report template cards ──────────────────────────────────────────
-             Five clickable cards that act as one-click shortcuts.
-             Each calls quickGenerate(type) which pre-fills the type dropdown
-             and immediately calls generateReport(). -->
-        <h2 style="font-size: 1.5rem; font-weight: 600; margin-bottom: 1.5rem; color: #1f2937;">Report Templates</h2>
-
-        <div class="reports-grid">
-            <!-- Performance Summary: headline metrics in a two-column CSV -->
-            <div class="report-card" onclick="quickGenerate('performance')">
-                <div class="report-header">
+            <section class="card builder">
+                <div class="opts">
                     <div>
-                        <div class="report-title">Performance Summary</div>
-                        <div class="report-description">Win rate, P&L, profit factor, avg win/loss, expectancy</div>
+                        <div class="opt-h">Report</div>
+                        <div class="types" id="types" role="radiogroup" aria-label="Report type">
+                            <label class="type"><input type="radio" name="reportType" value="performance" checked><strong>Performance summary</strong><span>Win rate, P&amp;L, profit factor, expectancy</span></label>
+                            <label class="type"><input type="radio" name="reportType" value="detailed"><strong>Every trade</strong><span>One row per trade, with emotions and notes</span></label>
+                            <label class="type"><input type="radio" name="reportType" value="monthly"><strong>Monthly overview</strong><span>Trades, wins, losses and P&amp;L by month</span></label>
+                            <label class="type"><input type="radio" name="reportType" value="strategy"><strong>By setup</strong><span>Performance grouped by setup</span></label>
+                            <label class="type"><input type="radio" name="reportType" value="risk"><strong>Risk</strong><span>Max drawdown, streaks, largest win and loss</span></label>
+                        </div>
                     </div>
-                    <div class="report-icon blue">📊</div>
-                </div>
-                <div class="report-meta"><span>Most Popular</span><span>Click to generate</span></div>
-            </div>
-
-            <!-- Detailed Trade Analysis: one row per trade with all logged fields -->
-            <div class="report-card" onclick="quickGenerate('detailed')">
-                <div class="report-header">
                     <div>
-                        <div class="report-title">Detailed Trade Analysis</div>
-                        <div class="report-description">Every trade with symbol, direction, P&L, strategy, and notes</div>
+                        <div class="opt-h">Period</div>
+                        <div class="segmented ranges" id="ranges" role="group" aria-label="Period">
+                            <button data-click="setRange" data-arg="week">7d</button>
+                            <button data-click="setRange" data-arg="month">30d</button>
+                            <button data-click="setRange" data-arg="quarter">90d</button>
+                            <button data-click="setRange" data-arg="year">1y</button>
+                            <button class="active" data-click="setRange" data-arg="all">All</button>
+                            <button data-click="setRange" data-arg="custom">Custom</button>
+                        </div>
+                        <div class="custom" id="customRange" hidden>
+                            <div><label class="f-label" for="startDate">From</label><input type="date" id="startDate"></div>
+                            <div><label class="f-label" for="endDate">To</label><input type="date" id="endDate"></div>
+                        </div>
                     </div>
-                    <div class="report-icon green">🔍</div>
-                </div>
-                <div class="report-meta"><span>Comprehensive</span><span>Click to generate</span></div>
-            </div>
-
-            <!-- Monthly Overview: one row per calendar month -->
-            <div class="report-card" onclick="quickGenerate('monthly')">
-                <div class="report-header">
                     <div>
-                        <div class="report-title">Monthly Overview</div>
-                        <div class="report-description">Month-by-month trades, wins, losses, and P&L totals</div>
+                        <button class="btn" id="generateBtn" data-click="generateReport" style="width:100%">Download CSV<span class="arr" aria-hidden="true">↓</span></button>
+                        <p id="status" role="status" style="margin-top:0.5rem;"></p>
                     </div>
-                    <div class="report-icon purple">📅</div>
                 </div>
-                <div class="report-meta"><span>Time-based</span><span>Click to generate</span></div>
-            </div>
 
-            <!-- Strategy Breakdown: one row per strategy name -->
-            <div class="report-card" onclick="quickGenerate('strategy')">
-                <div class="report-header">
-                    <div>
-                        <div class="report-title">Strategy Breakdown</div>
-                        <div class="report-description">Performance grouped by each trading strategy</div>
-                    </div>
-                    <div class="report-icon orange">🎯</div>
+                <div class="preview">
+                    <div class="card-head"><h2 class="card-title" id="previewTitle">Preview</h2><span class="card-note" id="previewNote"></span></div>
+                    <div class="table-wrap" id="preview"><div class="loading-line">Loading your trades…</div></div>
+                    <div class="preview-foot">This is exactly what the file will contain.</div>
                 </div>
-                <div class="report-meta"><span>Strategy-focused</span><span>Click to generate</span></div>
-            </div>
+            </section>
 
-            <!-- Risk Analysis: drawdown, consecutive losses, extreme trade values -->
-            <div class="report-card" onclick="quickGenerate('risk')">
-                <div class="report-header">
-                    <div>
-                        <div class="report-title">Risk Analysis</div>
-                        <div class="report-description">Max drawdown, consecutive losses, largest loss/win</div>
-                    </div>
-                    <div class="report-icon blue">⚠️</div>
-                </div>
-                <div class="report-meta"><span>Risk-focused</span><span>Click to generate</span></div>
-            </div>
+            <section class="card recent">
+                <div class="card-head"><h2 class="card-title">Downloaded this session</h2><span class="card-note">kept until you close the tab</span></div>
+                <div class="table-wrap" id="recentReportsList"></div>
+            </section>
         </div>
+    </main>
 
-        <!-- ── Recent reports ─────────────────────────────────────────────────
-             Reports generated this session are listed here for re-download.
-             The CSV content is stored in sessionStorage alongside the filename
-             so re-downloading doesn't need another API call. -->
-        <div class="recent-reports">
-            <h2 class="recent-title">Recently Generated Reports</h2>
-            <!-- Populated by renderRecent() — shows each report with a Download button -->
-            <div id="recentReportsList">
-                <div class="empty-state" style="padding:2rem;text-align:center;color:#6b7280;">
-                    No reports generated yet. Use the form above or click a template to get started.
-                </div>
-            </div>
-        </div>
-    </div>
-
-    <script>
-        /*
-         * Auth guard
-         * ───────────
-         * Redirect to login if no JWT is stored in localStorage.
-         */
-        const token = localStorage.getItem('token');
-        if (!token) window.location.href = '/login.html';
-
-        function logout() { localStorage.removeItem('token'); window.location.href = '/login.html'; }
-
-        /*
-         * Show / hide custom date pickers
-         * ────────────────────────────────
-         * When "Custom Range" is selected in the date range dropdown, reveal the
-         * start and end date inputs.  Selecting any other option hides them again.
-         */
-        document.getElementById('dateRange').addEventListener('change', function() {
-            const show = this.value === 'custom';
-            document.getElementById('customRangeGroup').style.display  = show ? 'flex' : 'none';
-            document.getElementById('customRangeGroup2').style.display = show ? 'flex' : 'none';
-        });
-
-        /*
-         * fetchTrades()
-         * ──────────────
-         * Fetches all of the user's trades from GET /api/trades.
-         * Returns the trades array; throws an Error on a non-OK response so the
-         * caller's try/catch can handle it.
-         */
-        async function fetchTrades() {
-            const r = await fetch('/api/trades', { headers: { Authorization: `Bearer ${token}` } });
-            if (!r.ok) throw new Error('Failed to fetch trades');
-            const data = await r.json();
-            return data.trades || [];
-        }
-
-        /*
-         * applyDateFilter(trades, range, start, end)
-         * ───────────────────────────────────────────
-         * Filters a trades array to only include trades within the specified period.
-         *   range = 'all'   → return all trades unchanged
-         *   range = 'week' / 'month' / 'quarter' / 'year' → last N days from today
-         *   range = 'custom' → between start and end dates (inclusive)
-         */
-        function applyDateFilter(trades, range, start, end) {
-            if (!range || range === 'all') return trades;
-            const now  = new Date();
-            /* Number of calendar days for each named period */
-            const days = { week: 7, month: 30, quarter: 90, year: 365 }[range];
-            /* Cutoff date: for relative ranges, subtract N days from now */
-            const cutoff    = range === 'custom' ? new Date(start) : new Date(now - days * 86400000);
-            const endCutoff = range === 'custom' ? new Date(end) : null;
-            return trades.filter(t => {
-                const d = new Date(t.date);
-                if (endCutoff) return d >= cutoff && d <= endCutoff;
-                return d >= cutoff;
-            });
-        }
-
-        /* ── CSV helpers ─────────────────────────────────────────────────────── */
-
-        /*
-         * esc(v) — CSV cell escaping
-         * Wraps the value in double-quotes and escapes any internal double-quotes
-         * by doubling them, as required by the RFC 4180 CSV standard.
-         * Converts null/undefined to empty string via the nullish coalescing operator.
-         */
-        function esc(v) { return `"${String(v ?? '').replace(/"/g, '""')}"`; }
-
-        /*
-         * toCSV(headers, rows)
-         * ─────────────────────
-         * Converts a header array and a 2D rows array into a CSV string.
-         * Each value is wrapped by esc() and cells are joined with commas.
-         * Rows are joined with newlines.
-         */
-        function toCSV(headers, rows) {
-            return [headers.map(esc), ...rows.map(r => r.map(esc))].map(r => r.join(',')).join('\n');
-        }
-
-        /*
-         * download(csv, filename)
-         * ────────────────────────
-         * Creates an in-memory Blob from the CSV string, generates a temporary
-         * object URL, and programmatically clicks an invisible <a> element to
-         * trigger the browser's file download dialog.
-         * Revokes the Blob URL immediately after to free memory.
-         */
-        function download(csv, filename) {
-            const blob = new Blob([csv], { type: 'text/csv' });
-            const url  = URL.createObjectURL(blob);
-            const a    = document.createElement('a');
-            a.href = url; a.download = filename; a.click();
-            URL.revokeObjectURL(url); /* Release the in-memory URL */
-        }
-
-        /* ── Report builders ───────────────────────────────────────────────── */
-
-        /*
-         * buildPerformance(trades)
-         * ─────────────────────────
-         * Produces a two-column CSV (Metric, Value) with summary statistics:
-         *   - Trade counts (total, wins, losses, breakeven)
-         *   - Win rate as a percentage
-         *   - Total P&L, average win, average loss
-         *   - Profit factor: gross wins / gross losses (∞ if no losses but wins exist)
-         *   - Expectancy: (winRate × avgWin) − (lossRate × avgLoss)
-         *   - Best and worst single-trade P&L values
-         */
-        function buildPerformance(trades) {
-            const total   = trades.length;
-            const wins    = trades.filter(t => t.result === 'win').length;
-            const losses  = trades.filter(t => t.result === 'loss').length;
-            const be      = total - wins - losses;
-            const totalPL = trades.reduce((s, t) => s + (t.profitLoss || 0), 0);
-            const wTrades = trades.filter(t => t.result === 'win');
-            const lTrades = trades.filter(t => t.result === 'loss');
-            const sumW    = wTrades.reduce((s, t) => s + (t.profitLoss || 0), 0);
-            const sumL    = Math.abs(lTrades.reduce((s, t) => s + (t.profitLoss || 0), 0));
-            const avgWin  = wTrades.length ? (sumW / wTrades.length).toFixed(2) : 0;
-            const avgLoss = lTrades.length ? (sumL / lTrades.length).toFixed(2)  : 0;
-            /* Profit factor = gross wins / gross losses; ∞ when there are wins but no losses */
-            const pf      = sumL > 0 ? (sumW / sumL).toFixed(2) : sumW > 0 ? '∞' : '0.00';
-            const wr      = total > 0 ? wins / total : 0;
-            /* Expectancy = expected P&L per trade based on historical win rate and averages */
-            const exp     = ((wr * parseFloat(avgWin)) - ((1 - wr) * parseFloat(avgLoss))).toFixed(2);
-            const best    = total ? Math.max(...trades.map(t => t.profitLoss || 0)).toFixed(2) : 0;
-            const worst   = total ? Math.min(...trades.map(t => t.profitLoss || 0)).toFixed(2) : 0;
-
-            return toCSV(['Metric', 'Value'], [
-                ['Total Trades', total],
-                ['Wins', wins], ['Losses', losses], ['Breakeven', be],
-                ['Win Rate', total ? ((wins / total) * 100).toFixed(1) + '%' : '0%'],
-                ['Total P&L', '$' + totalPL.toFixed(2)],
-                ['Average Win', '$' + avgWin],
-                ['Average Loss', '-$' + avgLoss],
-                ['Profit Factor', pf],
-                ['Expectancy', '$' + exp],
-                ['Best Trade', '$' + best],
-                ['Worst Trade', '$' + worst],
-            ]);
-        }
-
-        /*
-         * buildDetailed(trades)
-         * ──────────────────────
-         * One row per trade — every logged field including psychology notes.
-         * This is the most comprehensive report and is useful for importing
-         * into Excel or Google Sheets for custom analysis.
-         */
-        function buildDetailed(trades) {
-            const headers = ['Date', 'Symbol', 'Direction', 'Strategy', 'Shares', 'P&L', 'Result',
-                             'Confidence', 'Emotion Before', 'Emotion After', 'What Went Right', 'What Went Wrong'];
-            const rows = trades.map(t => [
-                new Date(t.date).toLocaleDateString(),
-                t.symbol, t.direction || '', t.model || '',
-                t.shares || '', (t.profitLoss || 0).toFixed(2), t.result || '',
-                t.confidenceLevel || '', t.emotionBefore || '', t.emotionAfter || '',
-                t.whatWentRight || '', t.whatWentWrongI || ''
-            ]);
-            return toCSV(headers, rows);
-        }
-
-        /*
-         * buildMonthly(trades)
-         * ─────────────────────
-         * Aggregates trades into calendar months (YYYY-MM).
-         * Each row shows: month, total trades, wins, losses, win rate, total P&L.
-         * Sorted chronologically so the earliest month is first.
-         */
-        function buildMonthly(trades) {
-            const map = {};
-            trades.forEach(t => {
-                const d   = new Date(t.date);
-                const key = `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}`;
-                if (!map[key]) map[key] = { trades: 0, wins: 0, losses: 0, pl: 0 };
-                map[key].trades++;
-                map[key].pl += t.profitLoss || 0;
-                if (t.result === 'win')  map[key].wins++;
-                if (t.result === 'loss') map[key].losses++;
-            });
-            /* Sort() on YYYY-MM strings produces chronological order */
-            const rows = Object.entries(map).sort().map(([month, s]) => [
-                month, s.trades, s.wins, s.losses,
-                s.trades ? ((s.wins / s.trades) * 100).toFixed(1) + '%' : '0%',
-                '$' + s.pl.toFixed(2)
-            ]);
-            return toCSV(['Month', 'Trades', 'Wins', 'Losses', 'Win Rate', 'Total P&L'], rows);
-        }
-
-        /*
-         * buildStrategy(trades)
-         * ──────────────────────
-         * Groups trades by strategy name (trade.model).
-         * Trades with no strategy are grouped under "Unknown".
-         * Each row shows: strategy, trades, wins, losses, win rate, total P&L, avg P&L.
-         */
-        function buildStrategy(trades) {
-            const map = {};
-            trades.forEach(t => {
-                const key = t.model || 'Unknown';
-                if (!map[key]) map[key] = { trades: 0, wins: 0, losses: 0, pl: 0 };
-                map[key].trades++;
-                map[key].pl += t.profitLoss || 0;
-                if (t.result === 'win')  map[key].wins++;
-                if (t.result === 'loss') map[key].losses++;
-            });
-            const rows = Object.entries(map).map(([strat, s]) => [
-                strat, s.trades, s.wins, s.losses,
-                s.trades ? ((s.wins / s.trades) * 100).toFixed(1) + '%' : '0%',
-                '$' + s.pl.toFixed(2),
-                '$' + (s.trades ? (s.pl / s.trades).toFixed(2) : '0.00')
-            ]);
-            return toCSV(['Strategy', 'Trades', 'Wins', 'Losses', 'Win Rate', 'Total P&L', 'Avg P&L'], rows);
-        }
-
-        /*
-         * buildRisk(trades)
-         * ──────────────────
-         * Computes risk-focused metrics across the filtered trade set:
-         *   - Max drawdown: the largest peak-to-trough decline in cumulative P&L
-         *   - Max consecutive losses / wins: longest losing or winning streak
-         *   - Largest single win and loss
-         *   - Average trade P&L
-         */
-        function buildRisk(trades) {
-            const pls  = trades.map(t => t.profitLoss || 0);
-            const best  = pls.length ? Math.max(...pls) : 0;
-            const worst = pls.length ? Math.min(...pls) : 0;
-
-            /* Drawdown: track running peak cumulative P&L and measure the dip below it */
-            let peak = 0, cum = 0, maxDD = 0;
-            pls.forEach(pl => { cum += pl; if (cum > peak) peak = cum; const dd = peak - cum; if (dd > maxDD) maxDD = dd; });
-
-            /* Consecutive streaks: track current run length, reset on outcome change */
-            let maxLoss = 0, maxWin = 0, curL = 0, curW = 0;
-            trades.forEach(t => {
-                if (t.result === 'loss') { curL++; curW = 0; maxLoss = Math.max(maxLoss, curL); }
-                else if (t.result === 'win') { curW++; curL = 0; maxWin = Math.max(maxWin, curW); }
-                else { curL = 0; curW = 0; } /* Breakeven resets both streaks */
-            });
-
-            const avg = pls.length ? (pls.reduce((a, b) => a + b, 0) / pls.length).toFixed(2) : 0;
-            return toCSV(['Metric', 'Value'], [
-                ['Total Trades', trades.length],
-                ['Max Drawdown', '-$' + maxDD.toFixed(2)],
-                ['Max Consecutive Losses', maxLoss],
-                ['Max Consecutive Wins', maxWin],
-                ['Largest Single Win', '$' + best.toFixed(2)],
-                ['Largest Single Loss', '$' + worst.toFixed(2)],
-                ['Average Trade P&L', '$' + avg],
-            ]);
-        }
-
-        /*
-         * buildTax(trades)
-         * ─────────────────
-         * Detailed chronological trade log with a running cumulative P&L column.
-         * Useful as a starting point for tax calculations — not a substitute
-         * for professional tax advice.
-         */
-        function buildTax(trades) {
-            let cum = 0;
-            const sorted = [...trades].sort((a, b) => new Date(a.date) - new Date(b.date));
-            const rows = sorted.map(t => {
-                cum += t.profitLoss || 0;
-                return [
-                    new Date(t.date).toLocaleDateString(),
-                    t.symbol, t.direction || '', t.model || '',
-                    (t.profitLoss || 0).toFixed(2), t.result || '',
-                    cum.toFixed(2) /* Running total */
-                ];
-            });
-            return toCSV(['Date', 'Symbol', 'Direction', 'Strategy', 'P&L', 'Result', 'Cumulative P&L'], rows);
-        }
-
-        /*
-         * Builder and label lookup maps
-         * ──────────────────────────────
-         * BUILDERS maps each report type key to its build function.
-         * LABELS maps each type key to a human-readable name used in filenames
-         * and the recent-reports list.
-         */
-        const BUILDERS = { performance: buildPerformance, detailed: buildDetailed, monthly: buildMonthly, strategy: buildStrategy, risk: buildRisk, tax: buildTax };
-        const LABELS   = { performance: 'Performance Summary', detailed: 'Detailed Trade Analysis', monthly: 'Monthly Overview', strategy: 'Strategy Breakdown', risk: 'Risk Analysis', tax: 'Tax Summary' };
-
-        /* ── Recent reports (session storage) ──────────────────────────────── */
-
-        /*
-         * recentReports — array of { name, filename, csv, time } objects.
-         * Persisted in sessionStorage so the list survives page reloads within
-         * the same browser session, but is cleared when the tab closes.
-         * Limited to 10 entries; oldest entries are dropped when the limit is reached.
-         */
-        const recentReports = JSON.parse(sessionStorage.getItem('recentReports') || '[]');
-
-        /* Adds a new entry to the top of the recent reports list and saves to sessionStorage */
-        function saveRecent(name, filename, csv) {
-            recentReports.unshift({ name, filename, csv, time: new Date().toLocaleString() });
-            if (recentReports.length > 10) recentReports.pop(); /* Keep the list to 10 max */
-            sessionStorage.setItem('recentReports', JSON.stringify(recentReports));
-            renderRecent();
-        }
-
-        /* Rebuilds the recent reports list HTML from the recentReports[] array */
-        function renderRecent() {
-            const el = document.getElementById('recentReportsList');
-            if (!recentReports.length) {
-                el.innerHTML = '<div style="padding:2rem;text-align:center;color:#6b7280;">No reports generated yet.</div>';
-                return;
-            }
-            el.innerHTML = recentReports.map((r, i) => `
-                <div class="report-item">
-                    <div class="report-info">
-                        <h4>${r.name}</h4>
-                        <p>Generated ${r.time} • CSV</p>
-                    </div>
-                    <div class="report-actions">
-                        <!-- Re-download without hitting the API again — CSV is stored in memory -->
-                        <button class="action-btn" onclick="reDownload(${i})">📥 Download</button>
-                    </div>
-                </div>`).join('');
-        }
-
-        /* Triggers a browser download of a previously generated report by index */
-        function reDownload(i) { download(recentReports[i].csv, recentReports[i].filename); }
-
-        /* Render the list on page load (in case the user navigated away and back) */
-        renderRecent();
-
-        /* ── Main generate function ──────────────────────────────────────────── */
-
-        /*
-         * generateReport()
-         * ─────────────────
-         * Reads the type and date-range selectors, validates the custom range
-         * (if selected), fetches trades, applies the date filter, calls the
-         * appropriate builder, triggers a download, and saves to recent reports.
-         *
-         * The Generate button is disabled during the async operation to prevent
-         * double-clicks.  The status text element shows progress and result messages.
-         */
-        async function generateReport() {
-            const type      = document.getElementById('reportType').value;
-            const range     = document.getElementById('dateRange').value;
-            const startDate = document.getElementById('startDate').value;
-            const endDate   = document.getElementById('endDate').value;
-
-            /* Custom range requires both dates to be filled in */
-            if (range === 'custom' && (!startDate || !endDate)) {
-                alert('Please select both a start and end date for a custom range.'); return;
-            }
-
-            const btn    = document.getElementById('generateBtn');
-            const status = document.getElementById('generateStatus');
-            btn.disabled = true; btn.textContent = 'Generating…';
-            status.style.display = 'block'; status.textContent = 'Fetching your trades…';
-
-            try {
-                const allTrades = await fetchTrades();
-                const trades    = applyDateFilter(allTrades, range, startDate, endDate);
-
-                if (!trades.length) {
-                    status.textContent = 'No trades found for the selected date range.';
-                    btn.disabled = false; btn.textContent = '📥 Generate & Download CSV';
-                    return;
-                }
-
-                status.textContent = `Building report from ${trades.length} trade(s)…`;
-
-                /* Call the builder for the selected report type */
-                const csv        = BUILDERS[type](trades);
-                const rangeLabel = range === 'custom' ? `${startDate}_to_${endDate}` : range || 'all-time';
-                const filename   = `${type}-report-${rangeLabel}.csv`;
-                const label      = `${LABELS[type]} (${rangeLabel.replace(/-/g, ' ')})`;
-
-                download(csv, filename);
-                saveRecent(label, filename, csv);
-                status.textContent = `✅ ${trades.length} trades exported as ${filename}`;
-            } catch (err) {
-                console.error(err);
-                status.textContent = '❌ Error generating report. Check console for details.';
-            }
-
-            btn.disabled = false; btn.textContent = '📥 Generate & Download CSV';
-        }
-
-        /*
-         * quickGenerate(type)
-         * ────────────────────
-         * Called when a template card is clicked.
-         * Pre-selects the report type in the dropdown, scrolls to the top of the
-         * page so the user sees the status message, and immediately triggers generation.
-         */
-        function quickGenerate(type) {
-            document.getElementById('reportType').value = type;
-            window.scrollTo({ top: 0, behavior: 'smooth' });
-            generateReport();
-        }
-    </script>
+    <script src="/js/actions.js"></script>
+    <script src="/js/shell.js"></script>
+    <script src="/js/ui.js"></script>
+    <script src="/js/reports.js"></script>
 </body>
 </html>

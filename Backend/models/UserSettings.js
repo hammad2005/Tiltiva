@@ -15,9 +15,7 @@
  *                       mistakes (e.g. "chased entry", "ignored stop-loss").
  *                       Shown in the Mistake Tags input on the New Trade form.
  *
- *   customFields      — Flexible key-value pairs for any extra data the user
- *                       wants to track that isn't covered by the Trade schema.
- *                       Uses Mixed type so it can store any structure.
+ *   rules             – The user's own trading rules; trades record which they broke.
  *
  * The model exports as "UserSettings" → MongoDB collection "usersettings".
  */
@@ -57,12 +55,14 @@ const userSettingsSchema = new mongoose.Schema({
     trim: true
   }],
 
-  // ── Custom fields ─────────────────────────────────────────────────────────────
+  // ── Personal rules ────────────────────────────────────────────────────────────
 
-  // Flexible storage for any additional structured data the user wants to record.
-  // Mixed type means MongoDB will accept any valid JSON value (object, string, number, etc.).
-  customFields: [{
-    type: mongoose.Schema.Types.Mixed
+  // The user's own trading rules, e.g. "No trades in the first 5 minutes".
+  // Each trade records which of these it broke (Trade.brokenRules), and
+  // Analytics shows what breaking each rule costs.
+  rules: [{
+    type: String,
+    trim: true
   }]
 
 }, {

@@ -36,7 +36,7 @@ const userSchema = new mongoose.Schema({
     unique: true,
     lowercase: true,
     trim: true,
-    match: [/^\w+([\.-]?\w+)*@\w+([\.-]?\w+)*(\.\w{2,3})+$/, 'Please provide a valid email']
+    match: [/^\w+([\.-]?\w+)*@\w+([\.-]?\w+)*(\.\w{2,})+$/, 'Please provide a valid email']
   },
 
   // The bcrypt hash of the user's password.
@@ -49,6 +49,14 @@ const userSchema = new mongoose.Schema({
     minlength: 8,
     select: false
   },
+
+  // Forgot password: only a SHA-256 hash of the emailed token is stored, so a database
+  // leak can't be used to reset anyone's password. Both are cleared once used.
+  resetPasswordHash:    { type: String, select: false },
+  resetPasswordExpires: { type: Date,   select: false },
+  // Goes up by one on every password change; a JWT with an older number is refused
+  tokenVersion:         { type: Number, default: 0 },
+
 
   // ── Trading profile ─────────────────────────────────────────────────────────
 
@@ -81,18 +89,7 @@ const userSchema = new mongoose.Schema({
       enum: ['usd', 'eur', 'gbp', 'jpy'],
       default: 'usd'
     },
-    // How dates are formatted throughout the UI (Month/Day/Year, Day/Month/Year, or ISO).
-    dateFormat: {
-      type: String,
-      enum: ['mdy', 'dmy', 'ymd'],
-      default: 'mdy'
-    },
-    // User's local timezone — used for displaying trade timestamps correctly.
-    timezone: {
-      type: String,
-      default: 'est'
-    },
-    // Whether the app should use a dark colour scheme (not yet wired up in the UI).
+    // Whether the app uses the dark colour scheme (Settings → Preferences, or the sidebar toggle).
     darkMode: {
       type: Boolean,
       default: false
@@ -173,6 +170,8 @@ const userSchema = new mongoose.Schema({
 // plain-text password with the hash so raw passwords are never stored.
 userSchema.pre('save', async function() {
   if (!this.isModified('password')) return;
+  // A new password ends every session: tokens carry the old version (see middleware/auth.js)
+  if (!this.isNew) this.tokenVersion = (this.tokenVersion || 0) + 1;
 
   // genSalt(10): cost factor 10 means 2^10 = 1024 iterations — strong enough
   // for production while still completing in ~100ms.

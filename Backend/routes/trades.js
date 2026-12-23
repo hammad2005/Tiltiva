@@ -11,7 +11,11 @@
  *   POST   /api/trades                — Create a new trade
  *   PUT    /api/trades/:id            — Update an existing trade
  *   DELETE /api/trades/all            — Delete every trade belonging to the user
- *   DELETE /api/trades/:id            — Delete a single trade by ID
+ *   DELETE /api/trades/:id            — Delete a single trade by ID (and its chart images)
+ *   GET    /api/trades/:id/screenshots      — List a trade's chart images (no bytes)
+ *   GET    /api/trades/:id/screenshots/:sid — One image's bytes
+ *   POST   /api/trades/:id/screenshots      — Attach an image { mime, data: base64 }
+ *   DELETE /api/trades/:id/screenshots/:sid — Remove an image
  *
  * Helper functions at the module level:
  *   sanitizeEnum()   — Validates a value against an allowed list; returns null if invalid
@@ -22,6 +26,7 @@
 const express   = require('express');
 const router    = express.Router();
 const Trade     = require('../models/Trade');
+const Screenshot = require('../models/Screenshot');
 const { protect } = require('../middleware/auth');
 
 // Apply the JWT authentication check to EVERY route in this file.
@@ -219,6 +224,23 @@ function parseMoney(v) {
   return isNaN(n) ? 0 : n;
 }
 
+// ── Helper: num ───────────────────────────────────────────────────────────────
+// Optional number field: '' / null / junk → null, so blanks clear instead of storing NaN.
+function num(v) {
+  if (v == null || v === '') return null;
+  const n = parseFloat(v);
+  return Number.isFinite(n) ? n : null;
+}
+
+// ── Helper: strList ───────────────────────────────────────────────────────────
+// A list of labels (mistake tags, broken rules): strings only, trimmed, 1–80
+// characters, no duplicates, at most 20. Anything else in the input is dropped.
+function strList(v) {
+  if (!Array.isArray(v)) return [];
+  const out = v.filter((s) => typeof s === 'string').map((s) => s.trim()).filter((s) => s && s.length <= 80);
+  return [...new Set(out)].slice(0, 20);
+}
+
 // ── Helper: normalizeToUTC ────────────────────────────────────────────────────
 /**
  * Convert a date string to a UTC midnight Date object so that day-of-week
@@ -259,6 +281,7 @@ function normalizeToUTC(dateStr) {
  *   - dates are converted to UTC midnight
  *
  * Request body: { symbol, date, direction|tradeType, shares, profitLoss|status,
+ *                 entryPrice, exitPrice, stopLoss, takeProfit, marketCondition,
  *                 strategy|model, notes: { tradingDay, session, riskRewardRatio,
  *                 confidenceLevel, emotionBefore, emotionAfter, mistakeTags,
  *                 whatWentRight, whatWentWrong } }
@@ -270,16 +293,18 @@ router.post('/', async (req, res) => {
   try {
     const {
       symbol, tradeType, direction, date,
-      entryPrice, exitPrice, shares,
+      entryPrice, exitPrice, shares, stopLoss, takeProfit, marketCondition,
       profitLoss, status, result,
       strategy, model: modelField,
       notes = {}
     } = req.body;
 
-    // Parse numeric fields — null is kept as null (the Trade schema allows optional prices)
-    const entry = entryPrice != null ? parseFloat(entryPrice) : null;
-    const exit  = exitPrice  != null ? parseFloat(exitPrice)  : null;
-    const qty   = shares     != null ? parseFloat(shares)     : null;
+    // Parse numeric fields — blanks become null (the Trade schema allows optional prices)
+    const entry = num(entryPrice);
+    const exit  = num(exitPrice);
+    const qty   = num(shares);
+    const stop  = num(stopLoss);
+    const target = num(takeProfit);
 
     // Normalise direction: accept "sell" from CSV exports, default to "long"
     const rawDir = (direction || tradeType || 'long').toLowerCase();
@@ -303,6 +328,9 @@ router.post('/', async (req, res) => {
       ...(entry !== null && { entryPrice: entry }),
       ...(exit  !== null && { exitPrice:  exit  }),
       ...(qty   !== null && { shares:     qty   }),
+      ...(stop  !== null && { stopLoss:   stop  }),
+      ...(target !== null && { takeProfit: target }),
+      ...(sanitizeEnum(marketCondition, VALID_CONDITIONS) && { marketCondition: sanitizeEnum(marketCondition, VALID_CONDITIONS) }),
       profitLoss:      pl,
       result:          resolvedResult,
       // Psychology and review fields come in the nested `notes` object
@@ -312,7 +340,8 @@ router.post('/', async (req, res) => {
       confidenceLevel: notes.confidenceLevel                            || null,
       emotionBefore:   sanitizeEnum(notes.emotionBefore, VALID_EMOTION_B),
       emotionAfter:    sanitizeEnum(notes.emotionAfter,  VALID_EMOTION_A),
-      mistakeTag:      notes.mistakeTags || [],
+      mistakeTag:      strList(notes.mistakeTags),
+      brokenRules:     strList(notes.brokenRules),
       whatWentRight:   notes.whatWentRight  || null,
       whatWentWrongI:  notes.whatWentWrong  || null,
     };
@@ -349,15 +378,16 @@ router.put('/:id', async (req, res) => {
   try {
     const {
       symbol, date, direction, tradeType, shares,
+      entryPrice, exitPrice, stopLoss, takeProfit, marketCondition,
       profitLoss, result, status,
       strategy, model: modelField,
       notes = {}
     } = req.body;
 
-    const pl  = parseFloat(profitLoss) || 0;
-    const dir = direction || tradeType || 'long';
-    // Derive result from P&L if not explicitly provided in the request
-    const resolvedResult = result || status || (pl > 0 ? 'win' : pl < 0 ? 'loss' : 'breakeven');
+    // Fields left out of the body stay as they are: a partial update must not zero the P&L
+    const pl  = profitLoss !== undefined ? parseMoney(profitLoss) : null;
+    const rawDir = String(direction || tradeType || '').toLowerCase();
+    const explicitResult = sanitizeEnum(result || status, VALID_RESULTS);
 
     // Build the update object — only include notes fields that were actually sent
     // (if notes.session is undefined it means the client didn't touch that field
@@ -365,18 +395,24 @@ router.put('/:id', async (req, res) => {
     const update = {
       ...(symbol    && { symbol: symbol.toUpperCase() }),
       ...(date      && { date: normalizeToUTC(date) }),
-      direction:       dir,
-      model:           modelField || strategy,
+      ...(rawDir && { direction: rawDir === 'short' || rawDir === 'sell' ? 'short' : 'long' }),
+      ...((modelField !== undefined || strategy !== undefined) && { model: modelField || strategy || null }),
       ...(shares != null && { shares: parseFloat(shares) || null }),
-      profitLoss:      pl,
-      result:          resolvedResult,
+      ...(entryPrice      !== undefined && { entryPrice: num(entryPrice) }),
+      ...(exitPrice       !== undefined && { exitPrice:  num(exitPrice)  }),
+      ...(stopLoss        !== undefined && { stopLoss:   num(stopLoss)   }),
+      ...(takeProfit      !== undefined && { takeProfit: num(takeProfit) }),
+      ...(marketCondition !== undefined && { marketCondition: sanitizeEnum(marketCondition, VALID_CONDITIONS) }),
+      ...(pl !== null && { profitLoss: pl, result: pl > 0 ? 'win' : pl < 0 ? 'loss' : 'breakeven' }),
+      ...(explicitResult && { result: explicitResult }),
       ...(notes.tradingDay      !== undefined && { tradingDay:     notes.tradingDay      || null }),
-      ...(notes.session         !== undefined && { session:        notes.session         || null }),
+      ...(notes.session         !== undefined && { session:        sanitizeEnum(notes.session, VALID_SESSIONS) }),
       ...(notes.riskRewardRatio !== undefined && { riskRewardRatio:notes.riskRewardRatio || null }),
       ...(notes.confidenceLevel !== undefined && { confidenceLevel:notes.confidenceLevel || null }),
-      ...(notes.emotionBefore   !== undefined && { emotionBefore:  notes.emotionBefore ? notes.emotionBefore.toLowerCase() : null }),
-      ...(notes.emotionAfter    !== undefined && { emotionAfter:   notes.emotionAfter  ? notes.emotionAfter.toLowerCase()  : null }),
-      ...(notes.mistakeTags     !== undefined && { mistakeTag:     notes.mistakeTags   || [] }),
+      ...(notes.emotionBefore   !== undefined && { emotionBefore:  sanitizeEnum(notes.emotionBefore, VALID_EMOTION_B) }),
+      ...(notes.emotionAfter    !== undefined && { emotionAfter:   sanitizeEnum(notes.emotionAfter, VALID_EMOTION_A) }),
+      ...(notes.mistakeTags     !== undefined && { mistakeTag:     strList(notes.mistakeTags) }),
+      ...(notes.brokenRules     !== undefined && { brokenRules:    strList(notes.brokenRules) }),
       ...(notes.whatWentRight   !== undefined && { whatWentRight:  notes.whatWentRight  || null }),
       ...(notes.whatWentWrong   !== undefined && { whatWentWrongI: notes.whatWentWrong  || null }),
     };
@@ -413,6 +449,7 @@ router.delete('/all', async (req, res) => {
     // deleteMany returns { deletedCount: N } — we pass that count back so the UI
     // can confirm exactly how many records were removed
     const result = await Trade.deleteMany({ user: req.user._id });
+    await Screenshot.deleteMany({ user: req.user._id });
     res.json({ success: true, deleted: result.deletedCount });
   } catch (error) {
     console.error('Error deleting all trades:', error);
@@ -439,11 +476,80 @@ router.delete('/:id', async (req, res) => {
     if (!trade) {
       return res.status(404).json({ message: 'Trade not found' });
     }
+    await Screenshot.deleteMany({ user: req.user._id, trade: trade._id });
 
     res.json({ success: true, message: 'Trade deleted' });
   } catch (error) {
     console.error('Error deleting trade:', error);
     res.status(500).json({ message: 'Error deleting trade', error: error.message });
+  }
+});
+
+// ── Chart screenshots ──────────────────────────────────────────────────────────
+// The browser resizes images before upload; these limits are the backstop.
+// server.js raises the JSON body limit for these paths only.
+const MAX_SHOT_BYTES = 2 * 1024 * 1024;
+const MAX_SHOTS = 6;
+const MAGIC = { 'image/png': [0x89, 0x50, 0x4e, 0x47], 'image/jpeg': [0xff, 0xd8, 0xff], 'image/webp': [0x52, 0x49, 0x46, 0x46] };
+
+// base64 → Buffer, only if the bytes really are the claimed image type and small enough
+function decodeImage(mime, b64) {
+  if (!MAGIC[mime] || typeof b64 !== 'string') return null;
+  const buf = Buffer.from(b64, 'base64');
+  if (!buf.length || buf.length > MAX_SHOT_BYTES) return null;
+  if (!MAGIC[mime].every((b, i) => buf[i] === b)) return null;
+  if (mime === 'image/webp' && buf.toString('ascii', 8, 12) !== 'WEBP') return null;
+  return buf;
+}
+const badId = (e) => e.name === 'CastError';   // a malformed id is just "not found"
+
+router.get('/:id/screenshots', async (req, res) => {
+  try {
+    const shots = await Screenshot.find({ user: req.user._id, trade: req.params.id }, '-data').sort({ createdAt: 1 });
+    res.json({ success: true, screenshots: shots });
+  } catch (e) {
+    if (badId(e)) return res.status(404).json({ message: 'Trade not found' });
+    res.status(500).json({ message: 'Error loading screenshots' });
+  }
+});
+
+router.get('/:id/screenshots/:sid', async (req, res) => {
+  try {
+    const shot = await Screenshot.findOne({ _id: req.params.sid, user: req.user._id, trade: req.params.id });
+    if (!shot) return res.status(404).json({ message: 'Screenshot not found' });
+    res.set({ 'Content-Type': shot.mime, 'Cache-Control': 'private, max-age=86400' }).send(shot.data);
+  } catch (e) {
+    if (badId(e)) return res.status(404).json({ message: 'Screenshot not found' });
+    res.status(500).json({ message: 'Error loading screenshot' });
+  }
+});
+
+router.post('/:id/screenshots', async (req, res) => {
+  try {
+    const trade = await Trade.findOne({ _id: req.params.id, user: req.user._id });
+    if (!trade) return res.status(404).json({ message: 'Trade not found' });
+    if (trade.screenshots.length >= MAX_SHOTS) return res.status(400).json({ message: `A trade can have up to ${MAX_SHOTS} images` });
+    const data = decodeImage(req.body.mime, req.body.data);
+    if (!data) return res.status(400).json({ message: 'Send a PNG, JPEG or WebP image under 2 MB' });
+    const shot = await Screenshot.create({ user: req.user._id, trade: trade._id, mime: req.body.mime, data, size: data.length });
+    trade.screenshots.push(String(shot._id));
+    await trade.save();
+    res.status(201).json({ success: true, screenshot: { _id: shot._id, mime: shot.mime, size: shot.size, createdAt: shot.createdAt } });
+  } catch (e) {
+    if (badId(e)) return res.status(404).json({ message: 'Trade not found' });
+    res.status(500).json({ message: 'Error saving screenshot' });
+  }
+});
+
+router.delete('/:id/screenshots/:sid', async (req, res) => {
+  try {
+    const shot = await Screenshot.findOneAndDelete({ _id: req.params.sid, user: req.user._id, trade: req.params.id });
+    if (!shot) return res.status(404).json({ message: 'Screenshot not found' });
+    await Trade.updateOne({ _id: req.params.id, user: req.user._id }, { $pull: { screenshots: String(shot._id) } });
+    res.json({ success: true });
+  } catch (e) {
+    if (badId(e)) return res.status(404).json({ message: 'Screenshot not found' });
+    res.status(500).json({ message: 'Error deleting screenshot' });
   }
 });
 

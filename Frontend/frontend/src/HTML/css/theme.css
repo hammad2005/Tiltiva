@@ -1,0 +1,221 @@
+/*
+ * theme.css — Trade Notion design system (Notion-like minimal)
+ * Shared by every page: tokens, type, top bar, footer, buttons, links, tags,
+ * P&L colours, tooltips and reduced-motion handling. Page layout stays in each page.
+ * Hover rule: hovers reveal information, not decoration; every hover effect also
+ * fires on :focus-visible.
+ */
+/* Design tokens — Notion's palette, toned down to "paper" so it isn't glaring on IPS screens:
+   no pure white anywhere; cards sit one step lighter than the page so layers still read */
+:root {
+    --bg: #f4f3ef;
+    --surface: #faf9f6;
+    --ink: #37352f;
+    --muted: #686761;          /* 4.5:1+ on both --bg and --surface */
+    --faint: #96958f;
+    --line: #e3e2dc;
+    --hover: #ebeae5;
+    --win: #2b7a4b;
+    --loss: #c4402f;
+    /* neutrals that used to be hard-coded; dark mode redefines them below */
+    --side: #efeee9;           /* sidebar */
+    --side-ink: #5f5e5b;
+    --side-hover: rgba(55, 53, 47, 0.08);
+    --field: #d6d5cf;          /* input + secondary button borders, switch track */
+    --sunken: #e8e7e2;         /* segmented control, progress tracks */
+    --row: #f2f1ec;            /* table row hover */
+    --tick: #cfcec8;           /* zero lines, dashed borders */
+    --dot: #c4c3bd;
+    --out: #f0efea;            /* calendar days outside the month */
+    --out-ink: #bdbcb6;
+    --pop: #2f2e2b;            /* tooltips, peek, toast, save bar */
+    --on-ink: #fff;            /* text on an --ink background */
+    --ink-hover: #1f1e1b;
+    --danger-bg: #fdebec;
+    --danger-line: #f1b5ad;
+    --danger-soft: #f9f1ef;
+    --success-bg: #edf3ec;
+    --flash: #fbf3db;
+    --knob: #faf9f6;
+    --switch-on: #37352f;
+    --sans: 'DM Sans', -apple-system, BlinkMacSystemFont, 'Segoe UI', sans-serif;
+    --mono: 'DM Mono', ui-monospace, 'SFMono-Regular', Menlo, monospace;
+}
+
+/* Dark mode: set on <html> by /js/theme-init.js before the page paints (app pages only) */
+:root[data-theme="dark"] {
+    color-scheme: dark;
+    --bg: #191919;
+    --surface: #202020;
+    --ink: #e6e5e2;
+    --muted: #a3a29e;
+    --faint: #7a7975;
+    --line: #2f2f2f;
+    --hover: #2a2a2a;
+    --win: #5fb57e;
+    --loss: #ec7a69;
+    --side: #1d1d1d;
+    --side-ink: #a3a29e;
+    --side-hover: rgba(255, 255, 255, 0.06);
+    --field: #3a3a3a;
+    --sunken: #2a2a2a;
+    --row: #242424;
+    --tick: #444;
+    --dot: #4a4a4a;
+    --out: #1c1c1c;
+    --out-ink: #555;
+    --pop: #383838;
+    --on-ink: #191919;
+    --ink-hover: #fff;
+    --danger-bg: #3b2321;
+    --danger-line: #6b3a33;
+    --danger-soft: #231b1a;
+    --success-bg: #1f2e24;
+    --flash: #3a331f;
+    --knob: #f0efec;
+    --switch-on: #529cca;
+}
+:root[data-theme="dark"] .t-gray   { background: #373737; color: #d6d5d2; }
+:root[data-theme="dark"] .t-blue   { background: #1e3a4c; color: #a9d0ec; }
+:root[data-theme="dark"] .t-green  { background: #1f3a2a; color: #a3d6b2; }
+:root[data-theme="dark"] .t-red    { background: #4a2420; color: #f3b1a6; }
+:root[data-theme="dark"] .t-yellow { background: #43361b; color: #f0d08a; }
+:root[data-theme="dark"] .t-purple { background: #3a2a47; color: #d3b8e8; }
+
+* { margin: 0; padding: 0; box-sizing: border-box; }
+
+body {
+    font-family: var(--sans);
+    background: var(--bg);
+    color: var(--ink);
+    font-size: 16px;
+    line-height: 1.6;
+    -webkit-font-smoothing: antialiased;
+}
+
+a { color: inherit; }
+a:focus-visible { outline: 2px solid var(--ink); outline-offset: 3px; border-radius: 4px; }
+
+.wrap { max-width: 1080px; margin: 0 auto; padding: 0 1.5rem; }
+
+/* ── Nav ─────────────────────────────────────────────────────────────── */
+body > nav {   /* the public top bar only, not every <nav> (sidebar, contents lists) */
+    position: sticky;
+    top: 0;
+    z-index: 10;
+    background: color-mix(in srgb, var(--bg) 92%, transparent);
+    backdrop-filter: blur(8px);
+    border-bottom: 1px solid var(--line);
+}
+.nav-inner { display: flex; align-items: center; height: 56px; gap: 2rem; }
+.logo { font-family: var(--mono); font-weight: 500; font-size: 0.95rem; text-decoration: none; letter-spacing: -0.01em; white-space: nowrap; }
+.nav-links { display: flex; gap: 1.5rem; list-style: none; margin-right: auto; }
+.nav-links a, .link-quiet { text-decoration: none; color: var(--muted); font-size: 0.9rem; }
+.nav-links a:hover, .link-quiet:hover { color: var(--ink); }
+.nav-auth { display: flex; align-items: center; gap: 1.25rem; }
+
+.btn {
+    display: inline-block;
+    background: var(--ink);
+    color: var(--on-ink);
+    text-decoration: none;
+    font-weight: 500;
+    font-size: 0.9rem;
+    padding: 0.5rem 0.95rem;
+    border-radius: 6px;
+    transition: background 0.15s;
+}
+.btn:hover { background: var(--ink-hover); }
+.btn-lg { font-size: 1rem; padding: 0.7rem 1.2rem; }
+.num { font-family: var(--mono); text-align: right; }
+.win { color: var(--win); }
+.loss { color: var(--loss); }
+/* Notion's property tag colours */
+.tag { display: inline-block; padding: 0.05rem 0.45rem; border-radius: 4px; font-size: 0.8rem; }
+.t-gray   { background: #e3e2e0; color: #32302c; }
+.t-blue   { background: #d3e5ef; color: #183347; }
+.t-green  { background: #dbeddb; color: #1c3829; }
+.t-red    { background: #ffe2dd; color: #5d1715; }
+.t-yellow { background: #fdecc8; color: #402c1b; }
+.t-purple { background: #e8deee; color: #412454; }
+footer { border-top: 1px solid var(--line); padding: 2rem 0 2.5rem; font-size: 0.85rem; color: var(--muted); }
+.foot-inner { display: flex; justify-content: space-between; gap: 1rem; flex-wrap: wrap; }
+.foot-links { display: flex; gap: 1.25rem; flex-wrap: wrap; }
+.foot-links a { text-decoration: none; }
+.foot-links a:hover { color: var(--ink); }
+/* ════════════════════════════════════════════════════════════════════
+   Hover & focus details
+   Every effect also fires on :focus-visible so keyboard users get it, and
+   tooltip triggers are tabindex="0" so a tap opens them on touch screens.
+   ════════════════════════════════════════════════════════════════════ */
+html { scroll-behavior: smooth; }
+section, header { scroll-margin-top: 56px; }   /* anchors land below the sticky nav */
+
+/* Logo: a terminal caret blinks in on hover */
+.logo::after { content: '_'; margin-left: 1px; opacity: 0; }
+.logo:hover::after, .logo:focus-visible::after { animation: caret 1s steps(1) infinite; }
+@keyframes caret { 0%, 100% { opacity: 1; } 50% { opacity: 0; } }
+
+/* Text links: an underline draws in from the left */
+.nav-links a, .foot-links a, .link-quiet {
+    background: linear-gradient(currentColor, currentColor) 0 100% / 0 1px no-repeat;
+    padding-bottom: 2px;
+    transition: color 0.15s, background-size 0.25s ease;
+}
+.nav-links a:hover, .foot-links a:hover, .link-quiet:hover,
+.nav-links a:focus-visible, .foot-links a:focus-visible, .link-quiet:focus-visible { background-size: 100% 1px; color: var(--ink); }
+
+/* Arrows nudge in the direction they point */
+.arr { display: inline-block; transition: transform 0.2s ease; }
+a:hover .arr, a:focus-visible .arr { transform: translateX(3px); }
+/* Buttons: darker on hover, press down on click */
+.btn { transition: background 0.15s, transform 0.08s, box-shadow 0.15s; }
+.btn:hover { box-shadow: 0 2px 8px rgba(15, 15, 15, 0.18); }
+.btn:active { transform: translateY(1px); box-shadow: none; }
+.btn .arr { margin-left: 0.35rem; }
+
+/* ── Tooltips ── dotted underline = "hover me for detail" */
+.has-tip {
+    position: relative;
+    cursor: help;
+    text-decoration: underline dotted var(--faint);
+    text-underline-offset: 3px;
+    outline: none;
+}
+.has-tip:focus-visible { border-radius: 3px; box-shadow: 0 0 0 2px var(--ink); }
+.tip {
+    position: absolute;
+    left: 0;
+    bottom: calc(100% + 8px);
+    z-index: 5;
+    width: max-content;
+    max-width: 250px;
+    padding: 0.5rem 0.65rem;
+    background: var(--pop);
+    color: #f7f6f3;
+    border-radius: 6px;
+    box-shadow: 0 6px 20px rgba(15, 15, 15, 0.2);
+    font-family: var(--sans);
+    font-size: 0.78rem;
+    font-weight: 400;
+    line-height: 1.45;
+    letter-spacing: 0;
+    text-align: left;
+    white-space: normal;
+    text-transform: none;
+    pointer-events: none;
+    opacity: 0;
+    transform: translateY(4px);
+    transition: opacity 0.12s ease, transform 0.12s ease;
+}
+.tip.below { bottom: auto; top: calc(100% + 8px); transform: translateY(-4px); }
+.tip.end { left: auto; right: 0; }   /* for triggers near the right edge: grow leftwards */
+.tip code { font-family: var(--mono); font-size: 0.75rem; color: #fff; display: block; margin-top: 0.3rem; }
+.tip .tw { color: #8fd1a6; }  /* win/loss tones readable on the dark tooltip */
+.tip .tl { color: #f2a596; }
+.has-tip:hover .tip, .has-tip:focus-visible .tip { opacity: 1; transform: translateY(0); transition-delay: 0.08s; }
+/* Respect "reduce motion" — keep the information, drop the movement */
+@media (prefers-reduced-motion: reduce) {
+    html { scroll-behavior: auto; }
+    *, *::before, *::after { transition: none !important; animation: none !important; }
+}
