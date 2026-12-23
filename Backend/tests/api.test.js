@@ -296,3 +296,48 @@ test('changing the password in Settings keeps this session and ends the others',
   assert.equal((await call('GET', '/api/trades', { token: r.body.token })).status, 200);
   assert.equal((await call('GET', '/api/trades', { token: before })).status, 401);
 });
+
+/* ── Prop firm accounts ────────────────────────────────────────────────── */
+
+test('prop accounts: create with entries, edit, and only the owner sees them', async () => {
+  const a = as('ana');
+  const created = await a.post('/api/prop', { firm: 'Acme Futures', size: 50000, kind: 'futures', startDate: '2026-12-01', user: users.ben.id, entries: [{ type: 'payout', amount: 1e6, date: '2026-12-01' }] });
+  assert.equal(created.status, 201);
+  const acc = created.body.account;
+  assert.equal(String(acc.user), users.ana.id);   // user and entries are never taken from the body
+  assert.equal(acc.entries.length, 0);
+  assert.equal(acc.stage, 'evaluation');
+
+  let r = await a.post(`/api/prop/${acc._id}/entries`, { type: 'fee', amount: '165', date: '2026-12-01' });
+  assert.equal(r.status, 201);
+  r = await a.post(`/api/prop/${acc._id}/entries`, { type: 'payout', amount: 900, date: '2026-12-20', note: 'First payout' });
+  assert.equal(r.body.account.entries.length, 2);
+
+  r = await a.put(`/api/prop/${acc._id}`, { stage: 'funded', status: 'active', kind: '' });
+  assert.equal(r.body.account.stage, 'funded');
+  assert.equal(r.body.account.kind, null);
+
+  const ben = as('ben');
+  assert.equal((await ben.get('/api/prop')).body.accounts.length, 0);
+  assert.equal((await ben.put(`/api/prop/${acc._id}`, { firm: 'x' })).status, 404);
+  assert.equal((await ben.post(`/api/prop/${acc._id}/entries`, { type: 'fee', amount: 1, date: '2026-12-01' })).status, 404);
+  assert.equal((await ben.del(`/api/prop/${acc._id}`)).status, 404);
+  assert.equal((await a.get('/api/prop')).body.accounts.length, 1);
+});
+
+test('prop accounts: bad input is a 400, bad ids a 404', async () => {
+  const a = as('ana');
+  assert.equal((await a.post('/api/prop', { firm: '   ' })).status, 400);
+  assert.equal((await a.post('/api/prop', { firm: 'X', kind: 'crypto' })).status, 400);
+  const acc = (await a.post('/api/prop', { firm: 'Bravo CFD', kind: 'cfd' })).body.account;
+  assert.equal((await a.post(`/api/prop/${acc._id}/entries`, { type: 'gift', amount: 5, date: '2026-12-01' })).status, 400);
+  assert.equal((await a.post(`/api/prop/${acc._id}/entries`, { type: 'fee', amount: -5, date: '2026-12-01' })).status, 400);
+  assert.equal((await a.post(`/api/prop/${acc._id}/entries`, { type: 'fee', amount: 5 })).status, 400);   // no date
+  assert.equal((await a.put('/api/prop/not-an-id', { firm: 'x' })).status, 404);
+  assert.equal((await a.del(`/api/prop/${acc._id}/entries/not-an-id`)).status, 404);
+
+  const withEntry = (await a.post(`/api/prop/${acc._id}/entries`, { type: 'reset', amount: 80, date: '2026-12-05' })).body.account;
+  const r = await a.del(`/api/prop/${acc._id}/entries/${withEntry.entries[0]._id}`);
+  assert.equal(r.status, 200);
+  assert.equal(r.body.account.entries.length, 0);
+});

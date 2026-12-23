@@ -33,6 +33,7 @@ const authRoutes     = require("./routes/auth");     // /api/auth/*   — regist
 const tradeRoutes    = require("./routes/trades");   // /api/trades/* — CRUD + stats
 const goalRoutes     = require("./routes/goals");    // /api/goals/*  — CRUD + progress
 const settingsRoutes = require("./routes/settings"); // /api/settings/* — setups, tags, rules
+const propRoutes     = require("./routes/prop");     // /api/prop/*  — prop firm accounts, fees, payouts
 
 const app  = express();
 // Default to port 5000 if PORT is not set in .env
@@ -110,6 +111,7 @@ app.use("/api/auth",     authRoutes);     // Authentication & user management
 app.use("/api/trades",   tradeRoutes);    // Trade CRUD & statistics
 app.use("/api/goals",    goalRoutes);     // Goal CRUD & progress updates
 app.use("/api/settings", settingsRoutes); // User customisation (models, tags)
+app.use("/api/prop",     propRoutes);     // Prop firm accounts, expenses and payouts
 
 // ── Static HTML serving ────────────────────────────────────────────────────────
 // The frontend is plain HTML/CSS/JS — no React build step.  Express serves the
@@ -191,6 +193,10 @@ app.get("/review", (req, res) => {
 });
 
 // Browsers ask for /favicon.ico on their own; the icon is an SVG
+app.get("/prop", (req, res) => {
+  res.sendFile(path.join(htmlDir, "prop.html"));
+});
+
 app.get("/reset-password", (req, res) => {
   res.sendFile(path.join(htmlDir, "reset-password.html"));
 });

@@ -21,6 +21,7 @@
     calendar:  icon('<rect x="3" y="5" width="18" height="16" rx="2"/><path d="M3 10h18M8 3v4M16 3v4"/>'),
     review:    icon('<path d="M4 4h16v16H4z"/><path d="M8 9h8M8 13h5"/><path d="m14 17 1.5 1.5L19 15"/>'),
     goals:     icon('<circle cx="12" cy="12" r="9"/><circle cx="12" cy="12" r="5"/><circle cx="12" cy="12" r="1"/>'),
+    prop:      icon('<rect x="3" y="7" width="18" height="13" rx="2"/><path d="M8 7V5a2 2 0 0 1 2-2h4a2 2 0 0 1 2 2v2M3 13h18"/>'),
     reports:   icon('<path d="M14 3H6a1 1 0 0 0-1 1v16a1 1 0 0 0 1 1h12a1 1 0 0 0 1-1V8z"/><path d="M14 3v5h5M9 13h6M9 17h6"/>'),
     settings:  icon('<circle cx="12" cy="12" r="3"/><path d="M12 2v3M12 19v3M4.9 4.9 7 7M17 17l2.1 2.1M2 12h3M19 12h3M4.9 19.1 7 17M17 7l2.1-2.1"/>'),
     logout:    icon('<path d="M9 21H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h4M16 17l5-5-5-5M21 12H9"/>'),
@@ -36,6 +37,7 @@
     ['calendar', '/calendar', 'Calendar'],
     ['review', '/review', 'Weekly review'],
     ['goals', '/goals', 'Goals'],
+    ['prop', '/prop', 'Prop firms'],
     ['reports', '/reports', 'Reports'],
   ];
 

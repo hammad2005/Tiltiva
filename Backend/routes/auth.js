@@ -30,6 +30,7 @@ const Trade        = require('../models/Trade');
 const Goal         = require('../models/Goal');
 const UserSettings = require('../models/UserSettings');
 const Screenshot   = require('../models/Screenshot');
+const PropAccount  = require('../models/PropAccount');
 const { protect }  = require('../middleware/auth');
 const { sendMail } = require('../utils/mail');
 
@@ -475,6 +476,7 @@ router.delete('/account', protect, async (req, res) => {
       Goal.deleteMany({ user: userId }),         // All goals and their milestones
       UserSettings.deleteMany({ user: userId }), // Setups, mistake tags, rules
       Screenshot.deleteMany({ user: userId }),   // Chart images
+      PropAccount.deleteMany({ user: userId }),  // Prop firm accounts, fees and payouts
       User.findByIdAndDelete(userId),            // The account itself
     ]);
 

@@ -19,6 +19,7 @@ const Trade = require('../models/Trade');
 const Goal = require('../models/Goal');
 const UserSettings = require('../models/UserSettings');
 const Screenshot = require('../models/Screenshot');
+const PropAccount = require('../models/PropAccount');
 
 const EMAIL = 'demo@example.com';
 const PASSWORD = 'demo1234';
@@ -205,12 +206,26 @@ function buildGoals(userId, trades) {
   ].map((g) => ({ user: userId, ...g }));
 }
 
+// A few prop accounts: two failed evaluations, one passed and paying, one funded, one running
+function buildProp(userId) {
+  const ago = (days) => { const d = new Date(); d.setUTCHours(0, 0, 0, 0); d.setUTCDate(d.getUTCDate() - days); return d; };
+  const acc = (firm, label, size, kind, stage, status, start, entries) =>
+    ({ user: userId, firm, label, size, kind, stage, status, startDate: ago(start), entries: entries.map(([type, amount, days, note]) => ({ type, amount, date: ago(days), note })) });
+  return [
+    acc('Summit Futures', '50K eval #1', 50000, 'futures', 'evaluation', 'failed', 118, [['fee', 167, 118], ['reset', 85, 104, 'Hit trailing drawdown on a Friday'], ['data', 39, 90]]),
+    acc('Summit Futures', '50K eval #2', 50000, 'futures', 'funded', 'active', 88, [['fee', 167, 88], ['activation', 130, 62], ['data', 39, 60], ['payout', 1450, 31, 'First payout'], ['data', 39, 30], ['payout', 1900, 9]]),
+    acc('Summit Futures', '100K eval', 100000, 'futures', 'evaluation', 'failed', 70, [['fee', 297, 70]]),
+    acc('Meridian Capital', '50K two-step', 50000, 'cfd', 'funded', 'active', 75, [['fee', 345, 75], ['payout', 980, 14, 'Refunded fee included']]),
+    acc('Meridian Capital', '100K two-step', 100000, 'cfd', 'evaluation', 'active', 12, [['fee', 540, 12]]),
+  ];
+}
+
 (async () => {
   await mongoose.connect(URI);
   try {
     const old = await User.findOne({ email: EMAIL });
     if (old) {
-      await Promise.all([Trade.deleteMany({ user: old._id }), Goal.deleteMany({ user: old._id }), UserSettings.deleteMany({ user: old._id }), Screenshot.deleteMany({ user: old._id })]);
+      await Promise.all([Trade.deleteMany({ user: old._id }), Goal.deleteMany({ user: old._id }), UserSettings.deleteMany({ user: old._id }), Screenshot.deleteMany({ user: old._id }), PropAccount.deleteMany({ user: old._id })]);
       await User.deleteOne({ _id: old._id });
     }
     const user = await User.create({ name: 'Demo Trader', email: EMAIL, password: PASSWORD, tradingExperience: 'intermediate', bio: 'Index futures and FX, mostly the New York open.' });
@@ -218,11 +233,12 @@ function buildGoals(userId, trades) {
     const trades = buildTrades(user._id);
     await Trade.insertMany(trades);
     await Goal.insertMany(buildGoals(user._id, trades));
+    await PropAccount.insertMany(buildProp(user._id));
     await UserSettings.create({ user: user._id, customModels: SETUPS, customMistakeTags: Object.keys(WRONG).filter(Boolean), rules: Object.keys(RULES) });
 
     const total = round(trades.reduce((s, t) => s + t.profitLoss, 0), 2);
     const won = trades.filter((t) => t.result === 'win').length;
-    console.log(`Demo account ready: ${trades.length} trades, ${Math.round((won / trades.length) * 100)}% won, net ${total >= 0 ? '+' : ''}$${total.toFixed(2)}, 5 goals.`);
+    console.log(`Demo account ready: ${trades.length} trades, ${Math.round((won / trades.length) * 100)}% won, net ${total >= 0 ? '+' : ''}$${total.toFixed(2)}, 5 goals, 5 prop accounts.`);
     console.log(`Log in at http://localhost:${process.env.PORT || 5000}/login with ${EMAIL} / ${PASSWORD}`);
   } finally {
     await mongoose.disconnect();
