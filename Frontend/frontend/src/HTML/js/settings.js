@@ -134,6 +134,21 @@ async function savePassword() {
     } catch (e) { showMsg('passwordMsg', e.message || 'Could not update the password.', false); }
 }
 
+// A new recovery code (the old one stops working); shown once, here
+async function newRecoveryCode() {
+    const password = $('rcPassword').value;
+    if (!password) { showMsg('rcMsg', 'Enter your current password.', false); return; }
+    try {
+        const res = await TN.api('/api/auth/recovery-code', { method: 'POST', body: JSON.stringify({ password }) });
+        $('rcPassword').value = '';
+        $('rcMsg').hidden = true;
+        const note = document.createElement('p');
+        note.className = 'note';
+        note.textContent = 'Save it now: it won\u2019t be shown again.';
+        $('rcOut').replaceChildren(recoveryCodeBox(res.recoveryCode), note);
+    } catch (e) { showMsg('rcMsg', e.message || 'Could not make a new code.', false); }
+}
+
 /* ── Preferences ─────────────────────────────────────────────────────────── */
 
 // Dark mode saves on its own (shell.js setTheme), separate from the Save preferences button

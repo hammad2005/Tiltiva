@@ -249,3 +249,6 @@ footer { border-top: 1px solid var(--line); padding: 1.25rem 0; }
 /* Visually hidden radios/checkboxes stay inside their own row (otherwise they can push the page wider) */
 .seg, .agree, .todo { position: relative; }
 .seg input, .agree input, .todo input { top: 0; left: 0; width: 1px; height: 1px; }
+.alt-link { margin-top: 1rem; font-size: 0.9rem; }
+.alt-link a { color: var(--muted); }
+.alt-link a:hover { color: var(--ink); }

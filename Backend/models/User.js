@@ -65,6 +65,8 @@ const userSchema = new mongoose.Schema({
   emailVerified:        { type: Boolean },
   verifyEmailHash:      { type: String, select: false },
   verifyEmailExpires:   { type: Date,   select: false },
+  // Recovery code: resets the password without email. Only its SHA-256 hash is stored; one use each
+  recoveryHash:         { type: String, select: false },
 
   // The public demo account: anyone can log in, nobody can change anything (middleware/auth.js)
   isDemo:               { type: Boolean, default: false },
@@ -211,6 +213,7 @@ userSchema.methods.toJSON = function() {
   delete obj.password;
   delete obj.resetPasswordHash;
   delete obj.verifyEmailHash;
+  delete obj.recoveryHash;
   return obj;
 };
 

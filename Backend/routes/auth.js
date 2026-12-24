@@ -33,7 +33,7 @@ const UserSettings = require('../models/UserSettings');
 const Screenshot   = require('../models/Screenshot');
 const PropAccount  = require('../models/PropAccount');
 const { protect }  = require('../middleware/auth');
-const { sendMail } = require('../utils/mail');
+const { sendMail, canSendMail } = require('../utils/mail');
 
 // ── Validation helper ──────────────────────────────────────────────────────────
 // Reads the result of express-validator checks and returns 400 with the first
@@ -151,8 +151,17 @@ const appUrl = () => (process.env.APP_URL || `http://localhost:${process.env.POR
 const signupsOpen = () => process.env.SIGNUPS_OPEN !== 'false';
 const VERIFY_HOURS = 24;
 
-// GET /api/auth/config — what the register page needs to know: is sign-up open
-router.get('/config', (req, res) => res.json({ signupsOpen: signupsOpen() }));
+// GET /api/auth/config — is sign-up open, and can we send email (else reset uses recovery codes)
+router.get('/config', (req, res) => res.json({ signupsOpen: signupsOpen(), email: canSendMail() }));
+
+// Recovery code: 12 characters from an alphabet without look-alikes (no 0/O, 1/I/L), shown as
+// XXXX-XXXX-XXXX. ~60 bits of randomness, so a fast SHA-256 hash is enough to store it.
+const CODE_ABC = 'ABCDEFGHJKMNPQRSTUVWXYZ23456789';
+const normCode = (c) => String(c || '').toUpperCase().replace(/[^A-Z0-9]/g, '');
+function newRecoveryCode() {
+  const raw = Array.from(crypto.randomBytes(12), (b) => CODE_ABC[b % CODE_ABC.length]).join('');
+  return { code: raw.match(/.{4}/g).join('-'), hash: hashToken(raw) };
+}
 
 
 // A fresh one-time token: the link gets the token, the database only its hash
@@ -177,6 +186,10 @@ function sendVerifyEmail(user, token) {
  *   new address      → account created unconfirmed; a confirmation link is emailed
  *   existing address → that owner gets an email saying someone tried, with log-in and reset links
  * The existing-address path also runs a bcrypt hash, so both take about the same time.
+ *
+ * While no email can be sent (production without RESEND_API_KEY) nobody could confirm, so:
+ *   new address      → 201, logged straight in, with a one-time recovery code to save
+ *   existing address → 409 (without email there's no private way to tell the owner)
  */
 router.post('/register',
   (req, res, next) => (signupsOpen() ? next() : res.status(403).json({ message: 'Sign-ups are closed for now. Check back soon.' })),
@@ -187,6 +200,12 @@ router.post('/register',
       const { name, email, password, tradingExperience } = req.body;
 
       const existing = await User.findOne({ email });
+      if (!canSendMail()) {
+        if (existing) return res.status(409).json({ message: 'That email already has an account. Log in instead.' });
+        const { code, hash } = newRecoveryCode();
+        const user = await User.create({ name, email, password, tradingExperience, recoveryHash: hash, lastLogin: Date.now() });
+        return res.status(201).json({ success: true, token: generateToken(user), recoveryCode: code });
+      }
       if (existing) {
         await bcrypt.hash(password, 10);   // keep the timing the same as creating an account
         sendMail({
@@ -290,7 +309,7 @@ router.post('/login', loginLimiter, loginRules, validate, accountLimiter, async 
     }
 
     // Right password, email never confirmed: send a fresh link instead of logging in
-    if (user.emailVerified === false) {
+    if (user.emailVerified === false && canSendMail()) {
       const { token, hash } = newToken();
       user.verifyEmailHash = hash;
       user.verifyEmailExpires = Date.now() + VERIFY_HOURS * 3600 * 1000;
@@ -379,6 +398,49 @@ router.post('/reset-password', resetLimiter,
     } catch (error) {
       console.error('Reset password error:', error);
       res.status(500).json({ message: 'Could not reset the password. Please try again.' });
+    }
+  });
+
+/**
+ * POST /api/auth/recover   { email, code, password }
+ * Sets a new password with the account's recovery code, no email needed. The code works
+ * once: a new one comes back in the answer. Every session is logged out (tokenVersion).
+ */
+router.post('/recover', resetLimiter,
+  loginRules[0], body('code').isString().isLength({ max: 40 }), registerRules[2], validate,
+  async (req, res) => {
+    const wrong = { message: 'That email and recovery code don\'t match.' };
+    try {
+      const user = await User.findOne({ email: req.body.email }).select('+recoveryHash');
+      const raw = normCode(req.body.code);
+      if (!user || !user.recoveryHash || raw.length !== 12 || user.recoveryHash !== hashToken(raw)) return res.status(400).json(wrong);
+      const { code, hash } = newRecoveryCode();
+      user.password = req.body.password;
+      user.recoveryHash = hash;
+      await user.save();
+      res.json({ success: true, recoveryCode: code });
+    } catch (error) {
+      console.error('Recover error:', error);
+      res.status(500).json({ message: 'Could not reset the password. Please try again.' });
+    }
+  });
+
+/**
+ * POST /api/auth/recovery-code   { password }   (logged in)
+ * Makes a new recovery code; the old one stops working. Needs the current password.
+ */
+router.post('/recovery-code', protect, body('password').isString().isLength({ min: 1, max: 200 }).withMessage('Enter your password.'), validate,
+  async (req, res) => {
+    try {
+      const user = await User.findById(req.user._id).select('+password');
+      if (!user || !(await user.comparePassword(req.body.password))) return res.status(400).json({ message: 'Your password is incorrect.' });
+      const { code, hash } = newRecoveryCode();
+      user.recoveryHash = hash;
+      await user.save();
+      res.json({ success: true, recoveryCode: code });
+    } catch (error) {
+      console.error('Recovery code error:', error);
+      res.status(500).json({ message: 'Could not make a new code. Please try again.' });
     }
   });
 

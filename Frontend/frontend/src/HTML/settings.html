@@ -32,6 +32,7 @@
         .section h2 { font-size: 1.25rem; letter-spacing: -0.02em; padding-bottom: 0.6rem; border-bottom: 1px solid var(--line); }
         .section .lead { color: var(--muted); font-size: 0.9rem; margin: 0.75rem 0 1.5rem; }
         .stack { display: grid; gap: 1.1rem; }
+        .sub-h { font-size: 1rem; margin-top: 2.5rem; padding-top: 1.5rem; border-top: 1px solid var(--line); }
         .actions { display: flex; align-items: center; gap: 0.75rem; margin-top: 1.5rem; }
         .actions .callout { padding: 0.45rem 0.75rem; }
 
@@ -164,6 +165,12 @@
                             <div><label class="f-label" for="confirmPassword">Confirm new password</label><input type="password" id="confirmPassword" autocomplete="new-password"><p class="note" id="matchHint">&nbsp;</p></div>
                         </div>
                         <div class="actions"><button class="btn" data-click="savePassword">Update password</button><div class="callout" id="passwordMsg" role="status" hidden></div></div>
+
+                        <h3 class="sub-h" id="h-recovery">Recovery code</h3>
+                        <p class="lead">Gets you back in if you forget your password. Making a new one turns the old one off.</p>
+                        <div class="stack"><div><label class="f-label" for="rcPassword">Current password</label><input type="password" id="rcPassword" autocomplete="current-password"></div></div>
+                        <div class="actions"><button class="btn-secondary" data-click="newRecoveryCode">Make a new code</button><div class="callout" id="rcMsg" role="status" hidden></div></div>
+                        <div id="rcOut" aria-live="polite"></div>
                     </section>
 
 
@@ -215,6 +222,7 @@
     <script src="/js/actions.js"></script>
     <script src="/js/shell.js"></script>
     <script src="/js/ui.js"></script>
+    <script src="/js/recovery.js"></script>
     <script src="/js/settings.js"></script>
 </body>
 </html>

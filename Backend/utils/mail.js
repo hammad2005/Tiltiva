@@ -9,6 +9,10 @@
  * so password reset can be tried locally. In production with no key it logs a warning.
  */
 
+// Can a link reach the user? (locally it's printed to the console). When it can't, sign-up skips
+// email confirmation and forgot-password uses recovery codes only (routes/auth.js).
+const canSendMail = () => !!process.env.RESEND_API_KEY || process.env.NODE_ENV !== 'production';
+
 async function sendMail({ to, subject, text }) {
   const key = process.env.RESEND_API_KEY;
   if (!key) {
@@ -27,4 +31,4 @@ async function sendMail({ to, subject, text }) {
   if (!res.ok) throw new Error(`Resend responded ${res.status}: ${(await res.text()).slice(0, 200)}`);
 }
 
-module.exports = { sendMail };
+module.exports = { sendMail, canSendMail };

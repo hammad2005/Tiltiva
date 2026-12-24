@@ -101,6 +101,27 @@ form.addEventListener('submit', async (e) => {
     });
     const data = await res.json().catch(() => ({}));
 
+    // No email yet (server answers 201): logged straight in; save the recovery code before going on
+    if (res.status === 201 && data.token) {
+      localStorage.setItem('token', data.token);
+      form.hidden = true;
+      alertBox.classList.remove('show');
+      $('heading').textContent = 'Save your recovery code.';
+      $('lede').textContent = 'If you forget your password, this code gets you back in. Keep it somewhere safe, like a password manager. Each code works once.';
+      const check = document.createElement('label');
+      check.className = 'saved-check';
+      check.innerHTML = '<input type="checkbox"> I\'ve saved my recovery code';
+      const go = document.createElement('button');
+      go.type = 'button';
+      go.className = 'btn btn-lg';
+      go.disabled = true;
+      go.textContent = 'Go to my journal →';
+      check.querySelector('input').addEventListener('change', (e) => { go.disabled = !e.target.checked; });
+      go.addEventListener('click', () => { window.location.href = '/dashboard'; });
+      $('done').replaceChildren(recoveryCodeBox(data.recoveryCode), check, go);
+      $('done').hidden = false;
+      return;
+    }
     if (res.ok) {
       form.hidden = true;
       alertBox.classList.remove('show');

@@ -3,6 +3,8 @@
  * No token in the URL: ask for an email and POST /api/auth/forgot-password.
  * #token=<hex> (the emailed link): choose a new password and POST /api/auth/reset-password.
  * The token is read from the #fragment and then removed from the address bar.
+ * Or a recovery code: POST /api/auth/recover. While the server can't send email
+ * (GET /api/auth/config → email: false) that's the only way, so it opens straight on it.
  */
 const $ = (id) => document.getElementById(id);
 const token = (location.hash.match(/token=([a-f0-9]{64})/) || [])[1];
@@ -26,7 +28,7 @@ function setFieldError(input, hint, message) {
   hint.textContent = message;
 }
 function finish(html) {
-  $('requestForm').hidden = $('resetForm').hidden = true;
+  $('requestForm').hidden = $('resetForm').hidden = $('codeForm').hidden = true;
   $('alert').classList.remove('show');
   $('done').innerHTML = html;
   $('done').hidden = false;
@@ -65,6 +67,51 @@ $('requestForm').addEventListener('submit', async (e) => {
     showAlert('Can\'t reach the server. Check your connection and try again.');
   }
   setBusy($('requestBtn'), false, 'Send reset link');
+});
+
+/* ── Or: recovery code ─────────────────────────────────────────────────── */
+
+function showCodeForm(emailWorks) {
+  $('requestForm').hidden = true;
+  $('codeForm').hidden = false;
+  $('lede').textContent = emailWorks
+    ? 'Enter your email, the recovery code you saved, and a new password.'
+    : 'Enter your email, the recovery code you saved when you signed up, and a new password.';
+  document.querySelectorAll('[data-email]').forEach((el) => { el.hidden = true; });
+  document.querySelectorAll('[data-code]').forEach((el) => { el.hidden = false; });
+  $('cEmail').value ||= $('email').value;
+  ($('cEmail').value ? $('cCode') : $('cEmail')).focus();
+}
+$('useCode').addEventListener('click', (e) => { e.preventDefault(); showCodeForm(true); });
+if (!token) {
+  fetch('/api/auth/config').then((r) => r.json()).then((cfg) => { if (cfg.email === false) { showCodeForm(false); $('useCode').hidden = true; } }).catch(() => {});
+}
+
+['cEmail', 'cCode', 'cPassword'].forEach((id) => $(id).addEventListener('input', () => setFieldError($(id), $(id + 'Hint'), '')));
+$('codeForm').addEventListener('submit', async (e) => {
+  e.preventDefault();
+  const email = $('cEmail').value.trim(), code = $('cCode').value.trim(), pw = $('cPassword').value;
+  if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)) { setFieldError($('cEmail'), $('cEmailHint'), 'Enter your email'); $('cEmail').focus(); return; }
+  if (code.replace(/[^a-z0-9]/gi, '').length !== 12) { setFieldError($('cCode'), $('cCodeHint'), 'The code has 12 letters and numbers'); $('cCode').focus(); return; }
+  if (pw.length < 8) { setFieldError($('cPassword'), $('cPasswordHint'), 'Use at least 8 characters'); $('cPassword').focus(); return; }
+  setBusy($('codeBtn'), true, 'Saving…');
+  try {
+    const { ok, data } = await post('/api/auth/recover', { email, code, password: pw });
+    if (ok) {
+      localStorage.removeItem('token');
+      $('heading').textContent = 'Password updated.';
+      $('lede').textContent = 'That recovery code is used up. Here\'s your new one: save it, then log in with your new password.';
+      finish('');
+      const login = document.createElement('p');
+      login.innerHTML = '<a href="/login" class="btn">Log in<span class="arr" aria-hidden="true">→</span></a>';
+      $('done').append(recoveryCodeBox(data.recoveryCode), login);
+      return;
+    }
+    showAlert(data.message || 'Couldn\'t reset the password. Please try again.');
+  } catch {
+    showAlert('Can\'t reach the server. Check your connection and try again.');
+  }
+  setBusy($('codeBtn'), false, 'Set new password');
 });
 
 /* ── Step 2: choose a new password ─────────────────────────────────────── */

@@ -32,7 +32,7 @@ const randomIp = () => `10.${(Math.random() * 255) | 0}.${(Math.random() * 255) 
 async function call(method, path, { token, body, ip = randomIp() } = {}) {
   const res = await fetch(base + path, {
     method,
-    headers: { 'Content-Type': 'application/json', 'X-Forwarded-For': ip, ...(token && { Authorization: `Bearer ${token}` }) },
+    headers: { 'Content-Type': 'application/json', 'X-Forwarded-For': ip, 'X-Forwarded-Proto': 'https', ...(token && { Authorization: `Bearer ${token}` }) },
     body: body === undefined ? undefined : typeof body === 'string' ? body : JSON.stringify(body),
   });
   const type = res.headers.get('content-type') || '';
@@ -433,7 +433,7 @@ test('the demo account can read but not change anything', async () => {
     assert.equal(r.body.demo, true);
   }
   assert.equal((await call('POST', '/api/auth/login', { body: { email: 'zz.demo.test@example.com', password: 'password123' } })).status, 200);   // still logs in
-  assert.deepEqual((await call('GET', '/api/auth/config')).body, { signupsOpen: true });
+  assert.deepEqual((await call('GET', '/api/auth/config')).body, { signupsOpen: true, email: true });
   assert.equal((await call('POST', '/api/auth/demo')).status, 404);   // no one-click demo: it's for our own testing
 });
 
@@ -478,4 +478,42 @@ test('a trade can be linked to your own prop account only, and deleting the acco
   assert.equal((await a.del(`/api/prop/${acc._id}`)).status, 200);
   const after = (await a.get('/api/trades')).body.trades.find((t) => t._id === id);
   assert.equal(after.propAccount, null);
+});
+
+test('without email (production, no Resend key): sign-up logs straight in with a recovery code that resets the password once', async () => {
+  const env = { NODE_ENV: process.env.NODE_ENV, RESEND_API_KEY: process.env.RESEND_API_KEY };
+  process.env.NODE_ENV = 'production'; delete process.env.RESEND_API_KEY;
+  try {
+    assert.equal((await call('GET', '/api/auth/config')).body.email, false);
+    const email = 'zz.nomail.test@example.studio';
+    const r = await call('POST', '/api/auth/register', { body: { name: 'Nomail', email, password: 'password123', tradingExperience: 'beginner' } });
+    assert.equal(r.status, 201, JSON.stringify(r.body));
+    assert.match(r.body.recoveryCode, /^[A-Z2-9]{4}-[A-Z2-9]{4}-[A-Z2-9]{4}$/);
+    assert.equal((await call('GET', '/api/auth/me', { token: r.body.token })).status, 200);
+    assert.equal((await call('POST', '/api/auth/register', { body: { name: 'Again', email, password: 'password123', tradingExperience: 'beginner' } })).status, 409);
+
+    const recover = (code, password = 'newpass456') => call('POST', '/api/auth/recover', { body: { email, code, password } });
+    assert.equal((await recover('AAAA-BBBB-CCCC')).status, 400);
+    const ok = await recover(r.body.recoveryCode.toLowerCase().replace(/-/g, ' '));   // typed loosely still works
+    assert.equal(ok.status, 200, JSON.stringify(ok.body));
+    assert.notEqual(ok.body.recoveryCode, r.body.recoveryCode);
+    assert.equal((await recover(r.body.recoveryCode)).status, 400);                    // one use only
+    assert.equal((await call('GET', '/api/auth/me', { token: r.body.token })).status, 401);   // old sessions end
+    const login = await call('POST', '/api/auth/login', { body: { email, password: 'newpass456' } });
+    assert.equal(login.status, 200);
+
+    const regen = (password) => call('POST', '/api/auth/recovery-code', { token: login.body.token, body: { password } });
+    assert.equal((await regen('wrong-password')).status, 400);   // 400, not 401: a 401 logs the page out
+    const fresh = await regen('newpass456');
+    assert.equal(fresh.status, 200);
+    assert.equal((await recover(ok.body.recoveryCode)).status, 400);                    // replaced code stops working
+    assert.equal((await recover(fresh.body.recoveryCode, 'third789x')).status, 200);
+    const last = await call('POST', '/api/auth/login', { body: { email, password: 'third789x' } });
+    const me = await call('GET', '/api/auth/me', { token: last.body.token });
+    assert.equal(me.status, 200);
+    assert.equal(me.body.user.recoveryHash, undefined);                                 // never sent out
+  } finally {
+    process.env.NODE_ENV = env.NODE_ENV; if (env.NODE_ENV === undefined) delete process.env.NODE_ENV;
+    if (env.RESEND_API_KEY !== undefined) process.env.RESEND_API_KEY = env.RESEND_API_KEY;
+  }
 });
