@@ -4,6 +4,7 @@
  * this file fills it, marks the current page, loads the user's name, and:
  *   - sends anyone without a valid token to /login (a 401 from /api/auth/me clears it)
  *   - opens the sidebar as a drawer on small screens (menu button)
+ *   - collapses it to an icon rail on desktop (toggle button or Ctrl+\), remembered per device
  *   - "N" anywhere (outside a text field) opens a new trade
  *   - the Dark mode item toggles the theme; window.setTheme(dark) does the same for
  *     Settings, saves it to the account and fires a 'themechange' event on document
@@ -33,6 +34,7 @@ function logout() { localStorage.removeItem('token'); window.location.href = '/l
     plus:      icon('<path d="M12 5v14M5 12h14"/>'),
     theme:     icon('<circle cx="12" cy="12" r="8.5"/><path d="M12 3.5a8.5 8.5 0 0 1 0 17z" fill="currentColor"/>'),
     menu:      icon('<path d="M4 6h16M4 12h16M4 18h16"/>'),
+    panel:     icon('<rect x="3" y="4" width="18" height="16" rx="2"/><path d="M9 4v16M15 10l-2 2 2 2"/>'),
   };
 
   const NAV = [
@@ -50,20 +52,21 @@ function logout() { localStorage.removeItem('token'); window.location.href = '/l
   const aside = document.getElementById('sidebar');
   const current = aside.dataset.page;
   const item = ([key, href, label]) =>
-    `<a href="${href}" class="side-item${key === current ? ' active' : ''}"${key === current ? ' aria-current="page"' : ''}>${ICONS[key]}<span>${label}</span></a>`;
+    `<a href="${href}" class="side-item${key === current ? ' active' : ''}" data-label="${label}"${key === current ? ' aria-current="page"' : ''}>${ICONS[key]}<span>${label}</span></a>`;
 
   aside.setAttribute('aria-label', 'App');
   aside.innerHTML = `
     <div class="side-user">
       <span class="avatar" id="sideAvatar" aria-hidden="true">·</span>
       <span class="side-name" id="sideName">Your journal</span>
+      <button type="button" class="side-toggle" id="sideToggle">${ICONS.panel}</button>
     </div>
-    <a href="/new-trade" class="side-new${current === 'new-trade' ? ' active' : ''}">${ICONS.plus}<span>New trade</span><kbd title="Press N anywhere">N</kbd></a>
+    <a href="/new-trade" class="side-new${current === 'new-trade' ? ' active' : ''}" data-label="New trade">${ICONS.plus}<span>New trade</span><kbd title="Press N anywhere">N</kbd></a>
     <nav class="side-nav">${NAV.map(item).join('')}</nav>
     <div class="side-foot">
       <button type="button" class="side-item" id="themeBtn" aria-pressed="false"></button>
       ${item(['settings', '/settings', 'Settings'])}
-      <a href="#" class="side-item" data-click="logout">${ICONS.logout}<span>Log out</span></a>
+      <a href="#" class="side-item" data-click="logout" data-label="Log out">${ICONS.logout}<span>Log out</span></a>
     </div>`;
 
   // Small screens: a top bar with a menu button opens the sidebar as a drawer
@@ -81,8 +84,25 @@ function logout() { localStorage.removeItem('token'); window.location.href = '/l
   };
   btn.addEventListener('click', () => setOpen(!document.body.classList.contains('drawer-open')));
   scrim.addEventListener('click', () => setOpen(false));
+  // Desktop: collapse to an icon rail; theme-init.js applies the saved state before paint
+  const toggle = document.getElementById('sideToggle');
+  const paintToggle = () => {
+    const collapsed = document.documentElement.classList.contains('side-collapsed');
+    toggle.setAttribute('aria-label', collapsed ? 'Expand sidebar' : 'Collapse sidebar');
+    toggle.setAttribute('aria-expanded', String(!collapsed));
+    toggle.title = `${collapsed ? 'Expand' : 'Collapse'} sidebar (Ctrl+\\)`;
+  };
+  const toggleSide = () => {
+    const collapsed = document.documentElement.classList.toggle('side-collapsed');
+    localStorage.setItem('sidebar', collapsed ? 'collapsed' : 'open');
+    paintToggle();
+  };
+  toggle.addEventListener('click', toggleSide);
+  paintToggle();
+
   document.addEventListener('keydown', (e) => {
     if (e.key === 'Escape') setOpen(false);
+    if ((e.ctrlKey || e.metaKey) && e.key === '\\') { e.preventDefault(); toggleSide(); return; }
     const typing = /^(INPUT|TEXTAREA|SELECT)$/.test(e.target.tagName) || e.target.isContentEditable;
     if (!typing && !e.metaKey && !e.ctrlKey && !e.altKey && e.key.toLowerCase() === 'n' && current !== 'new-trade') {
       window.location.href = '/new-trade';
@@ -95,6 +115,7 @@ function logout() { localStorage.removeItem('token'); window.location.href = '/l
   const paintThemeBtn = () => {
     themeBtn.innerHTML = `${ICONS.theme}<span>${isDark() ? 'Light mode' : 'Dark mode'}</span>`;
     themeBtn.setAttribute('aria-pressed', String(isDark()));
+    themeBtn.dataset.label = isDark() ? 'Light mode' : 'Dark mode';
   };
   const applyTheme = (dark) => {
     if (dark === isDark()) return;

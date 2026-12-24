@@ -67,6 +67,40 @@ button.side-item { background: none; border: 0; font: inherit; width: 100%; text
 
 .mobile-bar, .scrim { display: none; }
 
+/* Collapse toggle (desktop): the sidebar shrinks to an icon rail; labels show on hover */
+.side-toggle {
+    margin-left: auto; flex: none; display: grid; place-items: center;
+    width: 1.6rem; height: 1.6rem; padding: 0; border: 0; border-radius: 5px;
+    background: none; color: var(--faint); cursor: pointer; transition: background 0.12s, color 0.12s;
+}
+.side-toggle:hover { background: var(--side-hover); color: var(--ink); }
+.side-toggle:focus-visible { outline: 2px solid var(--ink); outline-offset: -2px; }
+.side-toggle svg { width: 1rem; height: 1rem; fill: none; stroke: currentColor; stroke-width: 1.7; stroke-linecap: round; stroke-linejoin: round; transition: transform 0.2s; }
+@media (min-width: 861px) {
+    body.app { transition: grid-template-columns 0.2s ease; }
+    .side-collapsed body.app { grid-template-columns: 56px minmax(0, 1fr); }
+    .side-collapsed .sidebar { overflow: visible; }
+    .side-collapsed .side-user { padding: 0.4rem 0 0.75rem; justify-content: center; }
+    .side-collapsed .side-user .avatar, .side-collapsed .side-name, .side-collapsed .side-new kbd { display: none; }
+    .side-collapsed .side-toggle { margin: 0; }
+    .side-collapsed .side-toggle svg { transform: scaleX(-1); }
+    .side-collapsed .side-item, .side-collapsed .side-new { justify-content: center; position: relative; }
+    /* labels stay for screen readers, hidden on screen */
+    .side-collapsed .side-item span, .side-collapsed .side-new span {
+        position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap;
+    }
+    .side-collapsed .side-item::after, .side-collapsed .side-new::after {
+        content: attr(data-label);
+        position: absolute; left: calc(100% + 10px); top: 50%; transform: translateY(-50%);
+        background: var(--ink); color: var(--on-ink); font-size: 0.78rem; font-weight: 500;
+        padding: 0.25rem 0.5rem; border-radius: 4px; white-space: nowrap;
+        opacity: 0; pointer-events: none; transition: opacity 0.12s; z-index: 50;
+    }
+    .side-collapsed .side-item:hover::after, .side-collapsed .side-item:focus-visible::after,
+    .side-collapsed .side-new:hover::after, .side-collapsed .side-new:focus-visible::after { opacity: 1; }
+}
+@media (max-width: 860px) { .side-toggle { display: none; } }
+
 /* ── Page ────────────────────────────────────────────────────────────────── */
 .main { padding: 2.5rem 3rem 5rem; min-width: 0; overflow-x: clip; }   /* a hidden tooltip can never cause sideways scrolling */
 .page { max-width: 1120px; margin: 0 auto; }
@@ -256,7 +290,7 @@ button:disabled { opacity: 0.55; cursor: not-allowed; }
     .stat { border-right: 0; border-bottom: 1px solid var(--line); }
     .form-grid { grid-template-columns: minmax(0, 1fr); }
 }
-@media (prefers-reduced-motion: reduce) { .sidebar { transition: none; } }
+@media (prefers-reduced-motion: reduce) { .sidebar, body.app, .side-toggle svg { transition: none; } }
 
 /* Dark mode tweaks that a token can't express */
 :root[data-theme="dark"] .segmented button.active { background: #3a3a3a; }
