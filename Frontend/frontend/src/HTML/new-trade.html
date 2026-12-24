@@ -42,35 +42,23 @@
                                 <button type="button" class="active" data-click="setSide" data-arg="long" role="radio" aria-checked="true">Long</button>
                                 <button type="button" data-click="setSide" data-arg="short" role="radio" aria-checked="false">Short</button>
                             </div></div>
-                        <div class="prop"><label class="prop-k" for="session"><i>◔</i>Session</label>
-                            <select id="session">
-                                <option value="">Empty</option>
-                                <option value="pre-market">Pre-market</option>
-                                <option value="morning">Morning · 9:30–11:30</option>
-                                <option value="midday">Midday · 11:30–2:00</option>
-                                <option value="afternoon">Afternoon · 2:00–3:00</option>
-                                <option value="power-hour">Power hour · 3:00–4:00</option>
-                                <option value="after-hours">After hours</option>
-                            </select></div>
-                        <div class="prop"><label class="prop-k" for="model"><i>◇</i>Setup <span class="req">*</span></label>
-                            <div class="inline">
-                                <select id="model"><option value="">Choose a setup</option></select>
-                                <input type="text" id="newModel" placeholder="or add a new one" aria-label="New setup name">
-                                <button type="button" class="btn-ghost" data-click="addCustomModel">Add</button>
-                            </div></div>
+                        <div class="prop"><span class="prop-k"><i>◇</i>Setup <span class="req">*</span></span>
+                            <div id="model"></div></div>
+                        <div class="prop"><span class="prop-k"><i>◔</i>Session</span>
+                            <div id="session"></div></div>
                         <div class="prop"><label class="prop-k" for="shares"><i>#</i>Size</label>
                             <input type="number" id="shares" placeholder="Shares or contracts" min="0"></div>
                         <div class="prop"><label class="prop-k" for="calculatedPL"><i>±</i>P&amp;L <span class="req">*</span></label>
                             <input type="number" id="calculatedPL" class="pl-input" step="0.01" placeholder="e.g. 250 or -120"></div>
+                        <div class="prop"><label class="prop-k" for="propAccount"><i>◫</i>Account</label>
+                            <div class="inline"><select id="propAccount"><option value="">None</option></select><span class="prop-aside" id="evalHint"></span></div></div>
                     </div>
 
                     <section class="sec">
                         <h2 class="sec-h">Plan <small>optional · prices are for reference, P&amp;L stays what you type</small></h2>
                         <div class="props">
-                            <div class="prop" hidden><label class="prop-k" for="propAccount"><i>◫</i>Prop account</label>
-                                <select id="propAccount"><option value="">None</option></select></div>
                             <div class="prop"><label class="prop-k" for="marketCondition"><i>≈</i>Market</label>
-                                <select id="marketCondition"><option value="">Empty</option><option value="trending">Trending</option><option value="ranging">Ranging</option><option value="volatile">Volatile</option><option value="calm">Calm</option></select></div>
+                                <select id="marketCondition"><option value="">Empty</option><option value="trending" data-tag="t-green">Trending</option><option value="ranging" data-tag="t-blue">Ranging</option><option value="volatile" data-tag="t-red">Volatile</option><option value="calm" data-tag="t-gray">Calm</option></select></div>
                             <div class="prop"><label class="prop-k" for="entryPrice"><i>→</i>Entry → exit</label>
                                 <div class="inline pair"><input type="number" id="entryPrice" step="any" placeholder="Entry" aria-label="Entry price"><span class="pair-sep" aria-hidden="true">→</span><input type="number" id="exitPrice" step="any" placeholder="Exit" aria-label="Exit price"><span class="prop-aside" id="rMultiple"></span></div></div>
                             <div class="prop"><label class="prop-k" for="stopLoss"><i>⊘</i>Stop · target</label>
@@ -95,21 +83,17 @@
                     <section class="sec">
                         <h2 class="sec-h">Review</h2>
                         <div class="props">
-                            <div class="prop" style="align-items:start;"><label class="prop-k" for="mistakeTagInput" style="padding-top:0.6rem;"><i>!</i>Mistakes</label>
-                                <div class="tag-col">
-                                    <input type="text" id="mistakeTagInput" placeholder="Type a mistake, press Enter">
-                                    <div class="chips" id="mistakeTagsList"></div>
-                                    <div class="suggest" id="tagSuggest"></div>
-                                </div></div>
-                            <div class="prop" style="align-items:start;"><span class="prop-k" style="padding-top:0.45rem;"><i>§</i>Rules broken</span>
-                                <div><div class="rules-list" id="rulesList" role="group" aria-label="Rules this trade broke"></div><div class="rules-hint" id="rulesHint"></div></div></div>
+                            <div class="prop"><span class="prop-k"><i>!</i>Mistakes</span>
+                                <div id="mistakes"></div></div>
+                            <div class="prop"><span class="prop-k"><i>§</i>Rules broken</span>
+                                <div id="rules"></div></div>
                         </div>
                         <div class="block" style="margin-top:1rem;"><label class="f-label" for="whatWentRight">What went right</label><textarea id="whatWentRight" placeholder="What did you execute well?"></textarea></div>
                         <div class="block"><label class="f-label" for="whatWentWrong">What went wrong</label><textarea id="whatWentWrong" placeholder="What would you do differently?"></textarea></div>
                     </section>
 
                     <section class="sec">
-                        <h2 class="sec-h">Charts <small>up to 6 · pick, drop or paste a screenshot</small></h2>
+                        <h2 class="sec-h">Charts</h2>
                         <div class="shots" id="shots"></div>
                     </section>
 

@@ -25,7 +25,6 @@
 .app .prop input:not([type="radio"]):not([type="range"]), .app .prop select {
     border-color: transparent; background-color: transparent; padding: 0.35rem 0.5rem;
 }
-.app .prop select { padding-right: 2rem; width: auto; min-width: 12rem; }
 .app .prop input:not([type="radio"]):not([type="range"]):hover, .app .prop select:hover { background-color: var(--hover); border-color: transparent; }
 .app .prop input:not([type="radio"]):not([type="range"]):focus, .app .prop select:focus { background-color: var(--surface); border-color: var(--ink); }
 .app .prop input.invalid, .app input.title-input.invalid::placeholder { color: var(--loss); }
@@ -49,39 +48,27 @@
 .picks { display: flex; flex-wrap: wrap; gap: 0.35rem; padding: 0.35rem 0; }
 .pick { position: relative; cursor: pointer; }
 .pick input { position: absolute; opacity: 0; width: 1px; height: 1px; }
-.pick .tag { transition: box-shadow 0.12s, opacity 0.12s; opacity: 0.55; }
+.pick .tag { transition: box-shadow 0.12s, opacity 0.12s; opacity: 0.7; }
 .pick:hover .tag { opacity: 1; }
 .pick input:checked + .tag { opacity: 1; box-shadow: 0 0 0 1.5px currentColor; }
 .pick input:focus-visible + .tag { outline: 2px solid var(--ink); outline-offset: 2px; }
 
-/* Rules: click the ones this trade broke */
-.rules-list { display: flex; flex-wrap: wrap; gap: 0.35rem; padding: 0.35rem 0 0.2rem; }
-.rules-list:empty { display: none; }
-.rule-pick { position: relative; cursor: pointer; }
-.rule-pick input { position: absolute; opacity: 0; width: 1px; height: 1px; }
-.rule-pick span { display: inline-block; padding: 0.12rem 0.55rem; border: 1px solid var(--line); border-radius: 4px; font-size: 0.82rem; color: var(--muted); transition: border-color 0.12s, color 0.12s, background 0.12s; }
-.rule-pick:hover span { border-color: var(--faint); color: var(--ink); }
-.rule-pick input:checked + span { background: var(--danger-bg); border-color: var(--danger-line); color: var(--loss); }
-.rule-pick input:checked + span::before { content: '✕ '; }
-.rule-pick input:focus-visible + span { outline: 2px solid var(--ink); outline-offset: 2px; }
-.rules-hint { font-size: 0.8rem; color: var(--faint); padding: 0.35rem 0; }
-.rules-list:not(:empty) + .rules-hint { padding-top: 0.1rem; }
-
 /* Confidence */
 .range { display: flex; align-items: center; gap: 0.75rem; }
-.app .range input[type="range"] { flex: 1; max-width: 16rem; accent-color: var(--ink); }
+.app .range input[type="range"] { flex: 1; max-width: 16rem; height: 4px; padding: 0; border: 0; border-radius: 2px; -webkit-appearance: none; appearance: none; cursor: pointer;
+    background: linear-gradient(to right, var(--ink) var(--fill, 50%), var(--line) var(--fill, 50%)); }
+.app .range input[type="range"]:focus { box-shadow: none; }
+.app .range input[type="range"]:focus-visible { outline: 2px solid var(--ink); outline-offset: 6px; }
+.app .range input[type="range"]::-webkit-slider-thumb { -webkit-appearance: none; width: 14px; height: 14px; border-radius: 50%; background: var(--surface); border: 2px solid var(--ink); transition: transform 0.12s; }
+.app .range input[type="range"]::-moz-range-thumb { width: 10px; height: 10px; border-radius: 50%; background: var(--surface); border: 2px solid var(--ink); }
+.app .range input[type="range"]:hover::-webkit-slider-thumb { transform: scale(1.2); }
+.app .range input[type="range"].unset { background: var(--line); }
+.app .range input[type="range"].unset::-webkit-slider-thumb { border-color: var(--faint); }
 .range output { font-family: var(--mono); font-size: 0.85rem; min-width: 3.5rem; }
 
-.chips { display: flex; flex-wrap: wrap; gap: 0.35rem; }
-.chips:empty { display: none; }
 .chip { display: inline-flex; align-items: center; gap: 0.2rem; }
 .chip button { background: none; border: 0; color: inherit; font: inherit; cursor: pointer; opacity: 0.6; padding: 0 0.1rem; line-height: 1; }
 .chip button:hover { opacity: 1; }
-.suggest { font-size: 0.8rem; color: var(--faint); display: flex; flex-wrap: wrap; gap: 0.3rem; align-items: center; margin-top: 0.4rem; }
-.suggest:empty { display: none; }
-.suggest button { font: inherit; font-size: 0.78rem; color: var(--muted); background: none; border: 1px dashed var(--tick); border-radius: 4px; padding: 0.05rem 0.4rem; cursor: pointer; }
-.suggest button:hover { color: var(--ink); border-color: var(--faint); background: var(--hover); }
-.tag-col { display: grid; gap: 0.5rem; padding: 0.35rem 0; }
 
 .block + .block { margin-top: 1.25rem; }
 .block .f-label { color: var(--muted); font-weight: 400; }
@@ -101,16 +88,17 @@
 .warn { color: var(--loss); }
 
 /* Chart screenshots (charts.js) */
-.shots { display: grid; grid-template-columns: repeat(auto-fill, minmax(150px, 1fr)); gap: 0.6rem; border-radius: 8px; transition: background 0.12s; }
-.shots.drag { background: var(--row); }
-.shot { position: relative; margin: 0; aspect-ratio: 16 / 10; border: 1px solid var(--line); border-radius: 6px; overflow: hidden; background: var(--sunken); }
+.shots { display: flex; flex-wrap: wrap; align-items: center; gap: 0.6rem; border-radius: 8px; transition: background 0.12s, outline-color 0.12s; outline: 1px dashed transparent; outline-offset: 4px; }
+.shots.drag { background: var(--row); outline-color: var(--faint); }
+.shot { position: relative; margin: 0; width: 168px; aspect-ratio: 16 / 10; border: 1px solid var(--line); border-radius: 6px; overflow: hidden; background: var(--sunken); }
 .shot img { width: 100%; height: 100%; object-fit: cover; display: block; cursor: zoom-in; }
 .shot.busy::after { content: 'Working…'; position: absolute; inset: 0; display: grid; place-items: center; font-size: 0.78rem; color: var(--muted); background: color-mix(in srgb, var(--surface) 70%, transparent); }
 .shot-x { position: absolute; top: 0.3rem; right: 0.3rem; width: 1.5rem; height: 1.5rem; border: 0; border-radius: 4px; background: rgba(15, 15, 15, 0.6); color: #fff; font: inherit; line-height: 1; cursor: pointer; opacity: 0; transition: opacity 0.12s; }
 .shot:hover .shot-x, .shot-x:focus-visible { opacity: 1; }
-.shot-add { aspect-ratio: 16 / 10; border: 1px dashed var(--tick); border-radius: 6px; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 0.1rem; color: var(--muted); font-size: 0.85rem; cursor: pointer; text-align: center; padding: 0.5rem; transition: border-color 0.12s, color 0.12s, background 0.12s; }
-.shot-add small { font-size: 0.72rem; color: var(--faint); }
-.shot-add:hover, .shot-add:focus-within, .shots.drag .shot-add { border-color: var(--ink); color: var(--ink); background: var(--row); }
+/* Adding is one quiet line, not a box: "+ Add chart  or paste one" */
+.shot-add { display: inline-flex; align-items: baseline; gap: 0.5rem; padding: 0.35rem 0.5rem; border-radius: 6px; color: var(--muted); font-size: 0.875rem; cursor: pointer; transition: color 0.12s, background 0.12s; }
+.shot-add small { font-size: 0.78rem; color: var(--faint); }
+.shot-add:hover, .shot-add:focus-within, .shots.drag .shot-add { color: var(--ink); background: var(--hover); }
 .lightbox { position: fixed; inset: 0; z-index: 70; display: none; place-items: center; padding: 2rem; background: rgba(15, 15, 15, 0.82); cursor: zoom-out; }
 .lightbox.open { display: grid; animation: fade 0.12s ease; }
 .lightbox img { max-width: 100%; max-height: 100%; border-radius: 6px; box-shadow: 0 16px 48px rgba(0, 0, 0, 0.4); }
@@ -122,3 +110,42 @@
     .app input.title-input { font-size: 1.9rem; }
     .app .prop select { width: 100%; }
 }
+
+/* ── Picker (ui.js TN.picker): chips + type to filter or create ─────────── */
+.picker { position: relative; min-width: 0; }
+.picker .pk-menu { position: absolute; left: 0; top: calc(100% + 4px); min-width: 17rem; max-width: min(24rem, 100%); }
+.pk-box { display: flex; flex-wrap: wrap; align-items: center; gap: 0.3rem; min-height: 2.15rem; padding: 0.2rem 0.5rem; border: 1px solid transparent; border-radius: 6px; cursor: text; transition: background 0.12s, border-color 0.12s; }
+.pk-box:hover { background: var(--hover); }
+.picker:focus-within .pk-box { background: var(--surface); border-color: var(--ink); }
+.pk-chips { display: contents; }
+.app .prop .pk-input, .app .pk-input { flex: 1; min-width: 7rem; width: auto; border: 0 !important; background: transparent !important; box-shadow: none !important; padding: 0.15rem 0 !important; }
+.picker.has-value:not(:focus-within) .pk-input:placeholder-shown { min-width: 1rem; }
+.pk-new { color: var(--muted); font-size: 0.82rem; }
+.picker.invalid .pk-box { background: var(--danger-bg); }
+.picker.has-value:not(:focus-within) .pk-input::placeholder { color: transparent; }
+/* Each option: its tag, how many trades use it, and ⋯ to rename / delete (shows on the highlighted row) */
+.pk-menu li[data-i] { display: flex; align-items: center; gap: 0.45rem; }
+.pk-tick { color: var(--muted); font-size: 0.8rem; }
+.pk-n { margin-left: auto; font-family: var(--mono); font-size: 0.72rem; color: var(--faint); }
+.pk-more { margin-left: auto; width: 1.5rem; height: 1.4rem; border: 0; border-radius: 4px; background: none; color: var(--faint); font: inherit; line-height: 1; cursor: pointer; opacity: 0; }
+.pk-n + .pk-more { margin-left: 0.15rem; }
+.pk-menu li.on .pk-more { opacity: 1; }
+.pk-more:hover { background: var(--line); color: var(--ink); }
+.pk-edit { cursor: default !important; padding: 0.4rem !important; }
+.app .pk-edit .pk-rename { padding: 0.35rem 0.5rem; font-size: 0.875rem; }
+.pk-edit-row { display: flex; align-items: center; justify-content: space-between; gap: 0.5rem; margin-top: 0.45rem; font-size: 0.8rem; color: var(--muted); }
+.pk-del { border: 0; background: none; color: var(--loss); font: inherit; font-size: 0.8rem; padding: 0.2rem 0.4rem; border-radius: 4px; cursor: pointer; }
+.pk-del:hover { background: var(--danger-bg); }
+.pk-hint { margin-top: 0.35rem; font-size: 0.72rem; color: var(--faint); }
+@media (hover: none) { .pk-more { opacity: 1; } }
+
+/* Dropdowns (TN.select) in property rows: no box until you hover, like the other properties */
+.prop > .sel, .prop .inline > .sel { justify-self: start; display: inline-block; }
+.prop .sel-btn { width: auto; min-height: 2.15rem; padding: 0.3rem 0.5rem; border-color: transparent; background-color: transparent; background-image: none; }
+.prop .sel-btn:hover { background-color: var(--hover); border-color: transparent; }
+.prop .sel-btn:focus-visible, .prop .sel-btn[aria-expanded="true"] { background-color: var(--surface); border-color: var(--ink); box-shadow: none; }
+
+/* Notes: quiet text blocks, a box only while you write; they grow with the text */
+.app .sheet textarea { border-color: transparent; background: var(--row); min-height: 3.2rem; field-sizing: content; resize: none; padding: 0.6rem 0.75rem; }
+.app .sheet textarea:hover { border-color: transparent; background: var(--hover); }
+.app .sheet textarea:focus { background: var(--surface); border-color: var(--ink); box-shadow: none; }

@@ -24,7 +24,8 @@ async function loadGreeting() {
 
 // ── Stat strip ──
 function renderStats(trades) {
-  const pls = trades.map(pl);
+  const pls = trades.map(TN.realPL);   // money counts real trades; eval P&L is shown apart
+  const realN = trades.filter((t) => !t.isEval).length;
   const net = sum(pls);
   const won = sum(pls.filter((v) => v > 0));
   const lost = Math.abs(sum(pls.filter((v) => v < 0)));
@@ -32,7 +33,7 @@ function renderStats(trades) {
   const losses = trades.filter((t) => t.result === 'loss').length;
   const winRate = trades.length ? (wins / trades.length) * 100 : 0;
   const pf = lost > 0 ? won / lost : null;
-  const avg = trades.length ? net / trades.length : 0;
+  const avg = realN ? net / realN : 0;
   const first = trades[trades.length - 1], last = trades[0];
 
   const stat = (label, value, cls, sub, tip) => `
@@ -42,14 +43,14 @@ function renderStats(trades) {
       <div class="stat-sub">${sub}</div>
     </div>`;
   $('stats').innerHTML =
-    stat('Net P&amp;L', money(net), plClass(net), `${wins} won · ${losses} lost${trades.length - wins - losses ? ` · ${trades.length - wins - losses} even` : ''}`,
-      `Everything you made minus everything you lost.<code><span class="tw">${fmtN(won)} won</span> − <span class="tl">${fmtN(lost)} lost</span></code>`) +
+    stat('Net P&amp;L', money(net), plClass(net), TN.evalNote(trades, '') || `${wins} won · ${losses} lost${trades.length - wins - losses ? ` · ${trades.length - wins - losses} even` : ''}`,
+      `Everything you made minus everything you lost${realN < trades.length ? ', not counting eval accounts' : ''}.<code><span class="tw">${fmtN(won)} won</span> − <span class="tl">${fmtN(lost)} lost</span></code>`) +
     stat('Win rate', `${winRate.toFixed(1)}%`, '', `${wins} of ${trades.length} trades`,
       `Trades marked as wins, out of all trades.<code>${wins} ÷ ${trades.length} = ${winRate.toFixed(1)}%</code>`) +
     stat('Profit factor', pf === null ? '—' : pf.toFixed(2), '', pf === null ? 'no losing trades yet' : pf >= 1 ? 'making more than losing' : 'losing more than making',
       `What you make for every 1.00 you lose. Above 1 means the trading pays.<code>${pf === null ? 'needs at least one loss' : `${fmtN(won)} ÷ ${fmtN(lost)} = ${pf.toFixed(2)}`}</code>`) +
     stat('Avg per trade', money(avg), plClass(avg), 'net ÷ trades',
-      `What an average trade is worth to you.<code>${money(net)} ÷ ${trades.length} = ${money(avg)}</code>`) +
+      `What an average trade is worth to you${realN < trades.length ? ', eval trades left out' : ''}.<code>${money(net)} ÷ ${realN} = ${money(avg)}</code>`) +
     stat('Trades', trades.length, '', `since ${date(first.date, { month: 'short', day: 'numeric', year: 'numeric' })}`,
       `Logged from ${date(first.date, { month: 'short', day: 'numeric', year: 'numeric' })} to ${date(last.date, { month: 'short', day: 'numeric', year: 'numeric' })}.`);
 }
@@ -59,7 +60,7 @@ function renderEquity(trades) {
   const box = $('equity');
   const chrono = [...trades].reverse();
   let run = 0;
-  const pts = [{ v: 0 }, ...chrono.map((t) => ({ v: (run += pl(t)), t }))];
+  const pts = [{ v: 0 }, ...chrono.map((t) => ({ v: (run += TN.realPL(t)), t }))];   // eval trades leave the curve flat
   const vals = pts.map((p) => p.v);
   const min = Math.min(0, ...vals), max = Math.max(0, ...vals);
   const span = max - min || 1;
@@ -92,7 +93,7 @@ function renderEquity(trades) {
     const px = (x(i) / W) * r.width, py = (y(p.v) / H) * r.height;
     dot.style.left = cross.style.left = px + 'px';
     dot.style.top = py + 'px';
-    label.innerHTML = `${esc(date(p.t.date))} · ${esc(p.t.symbol)} · <span class="${pl(p.t) >= 0 ? 'tw' : 'tl'}">${money(pl(p.t))}</span> → ${money(p.v)}`;
+    label.innerHTML = `${esc(date(p.t.date))} · ${esc(p.t.symbol)} · <span class="${pl(p.t) >= 0 ? 'tw' : 'tl'}">${money(pl(p.t))}</span>${p.t.isEval ? ' eval, not counted' : ''} → ${money(p.v)}`;
     label.style.left = Math.min(Math.max(px, 110), r.width - 110) + 'px';
     box.classList.add('hovering');
   });
@@ -106,7 +107,7 @@ function renderWeek(trades) {
     const d = new Date(now.getFullYear(), now.getMonth(), now.getDate() - i);
     const key = d.toDateString();
     const list = trades.filter((t) => new Date(t.date).toDateString() === key);
-    days.push({ d, list, net: sum(list.map(pl)) });
+    days.push({ d, list, net: sum(list.map(TN.realPL)) });
   }
   const peak = Math.max(1, ...days.map((x) => Math.abs(x.net)));
   $('week').innerHTML = days.map(({ d, list, net }) => {
@@ -119,7 +120,7 @@ function renderWeek(trades) {
   }).join('');
   $('weekLabels').innerHTML = days.map(({ d }) => `<span>${d.toLocaleDateString('en-US', { weekday: 'narrow' })}</span>`).join('');
   const wk = days.flatMap((x) => x.list);
-  const wkNet = sum(wk.map(pl));
+  const wkNet = sum(wk.map(TN.realPL));
   const wkWins = wk.filter((t) => t.result === 'win').length;
   $('weekRange').textContent = `${date(days[0].d)} – ${date(days[6].d)}`;
   $('weekSum').innerHTML = `<span>Net <b class="${plClass(wkNet)}">${money(wkNet)}</b></span><span>Trades <b>${wk.length}</b></span><span>Win rate <b>${wk.length ? Math.round((wkWins / wk.length) * 100) + '%' : '—'}</b></span>`;
@@ -233,7 +234,7 @@ async function loadTrades() {
     const weekAgo = new Date(now.getFullYear(), now.getMonth(), now.getDate() - 6);
     const wk = trades.filter((t) => new Date(t.date) >= weekAgo);
     $('summary').innerHTML = wk.length
-      ? `${wk.length} trade${wk.length > 1 ? 's' : ''} in the last 7 days, <span class="${plClass(sum(wk.map(pl)))}">${money(sum(wk.map(pl)))}</span>.`
+      ? `${wk.length} trade${wk.length > 1 ? 's' : ''} in the last 7 days, <span class="${plClass(sum(wk.map(TN.realPL)))}">${money(sum(wk.map(TN.realPL)))}</span>${wk.some((t) => t.isEval) ? `${TN.evalNote(wk, ' (')})` : ''}.`
       : `No trades in the last 7 days. Last one was ${esc(date(trades[0].date, { month: 'long', day: 'numeric' }))}.`;
     $('content').hidden = false;
     renderStats(trades);

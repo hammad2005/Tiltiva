@@ -169,19 +169,21 @@ async function savePreferences() {
     } catch (e) { showMsg('prefsMsg', e.message || 'Could not save.', false); }
 }
 
-/* ── Playbook: setups, mistake tags, rules ─────────────────────────────── */
+/* ── Playbook: setups, sessions, mistake tags, rules ─────────────────────────────── */
 
 // kind → where the names live in settings, and how a trade carries them
 const PB = {
     setup:   { list: 'customModels',      names: (t) => (t.model ? [t.model] : []),  noun: ['trade', 'trades'],  show: (n) => TN.tag(n) },
     mistake: { list: 'customMistakeTags', names: (t) => t.mistakeTag || [],           noun: ['trade', 'trades'],  show: (n) => `<span class="tag t-red">${TN.esc(n)}</span>` },
-    rule:    { list: 'rules',             names: (t) => t.brokenRules || [],          noun: ['break', 'breaks'],  show: (n) => TN.esc(n) },
+    rule:    { list: 'rules',             names: (t) => t.brokenRules || [],          noun: ['break', 'breaks'],  show: (n) => `<span class="tag t-yellow">${TN.esc(n)}</span>` },
+    session: { list: 'sessions',          names: (t) => (t.session ? [t.session] : []), noun: ['trade', 'trades'], show: (n) => TN.tag(n) },   // same colour as on the trade form
 };
 let pbCounts = {};
 
 async function loadPlaybook() {
     try {
-        const [{ settings }, { trades }] = await Promise.all([TN.api('/api/settings'), TN.api('/api/trades')]);
+        const [{ settings }, { trades }, { accounts = [] }] = await Promise.all([TN.api('/api/settings'), TN.api('/api/trades'), TN.api('/api/prop').catch(() => ({}))]);
+        renderAccounts(accounts, trades);
         for (const [kind, k] of Object.entries(PB)) {
             const counts = {};
             (settings[k.list] || []).forEach((n) => { counts[n] = 0; });
@@ -204,11 +206,11 @@ async function pbCall(method, body, done) {
         const qs = method === 'DELETE' ? `?${new URLSearchParams(body)}` : '';
         const res = await TN.api(`/api/settings/items${qs}`, { method, ...(method === 'DELETE' ? {} : { body: JSON.stringify(body) }) });
         await loadPlaybook();
-        if (done) showMsg('pbMsg', done(res), true);
-    } catch (e) { showMsg('pbMsg', e.message || 'Could not save.', false); }
+        if (done) TN.toast(done(res));
+    } catch (e) { TN.toast(e.message || 'Could not save.'); }   // a toast, so it shows wherever you are on the page
 }
 
-document.querySelectorAll('.pb-add').forEach((form) => form.addEventListener('submit', (e) => {
+document.querySelectorAll('.pb-add[data-kind]').forEach((form) => form.addEventListener('submit', (e) => {
     e.preventDefault();
     const input = form.querySelector('input'), name = input.value.trim();
     if (!name) { input.focus(); return; }
@@ -216,7 +218,7 @@ document.querySelectorAll('.pb-add').forEach((form) => form.addEventListener('su
     pbCall('POST', { kind: form.dataset.kind, name });
 }));
 
-document.querySelectorAll('.pb-list').forEach((list) => list.addEventListener('click', (e) => {
+document.querySelectorAll('.pb-list[data-kind]').forEach((list) => list.addEventListener('click', (e) => {
     const btn = e.target.closest('[data-act]');
     if (!btn) return;
     const kind = list.dataset.kind, row = btn.closest('.pb-row'), name = row.dataset.name;
@@ -244,6 +246,58 @@ document.querySelectorAll('.pb-list').forEach((list) => list.addEventListener('c
         pbCall('PUT', { kind, from: name, to }, (res) => `Renamed to "${to}"${res.trades ? ` on ${res.trades} trade${res.trades === 1 ? '' : 's'}` : ''}.`);
     });
 }));
+
+/* ── Playbook: prop accounts (the trade form's Account choices) ────────── */
+
+let pbAccounts = [];
+function renderAccounts(accounts, trades) {
+    pbAccounts = accounts.map((a) => ({ ...a, n: trades.filter((t) => t.propAccount === a._id).length }));
+    $('pbN-account').textContent = accounts.length || '';
+    $('pb-account').innerHTML = pbAccounts.length ? pbAccounts.map((a) => {
+        const ev = a.stage === 'evaluation';
+        return `<div class="pb-row" data-id="${attr(a._id)}">
+            <span class="pb-name"><span class="tag ${ev ? 't-yellow' : 't-green'}">${TN.esc(TN.accountName(a))}</span><span class="pb-note">${ev ? 'eval' : 'funded'}${a.status !== 'active' ? ` · ${TN.esc(a.status)}` : ''}</span></span>
+            <span class="pb-count">${a.n} trade${a.n === 1 ? '' : 's'}</span>
+            <span class="pb-acts"><button type="button" class="btn-ghost" data-act="stage">${ev ? 'Mark funded' : 'Back to eval'}</button><button type="button" class="btn-ghost danger" data-act="delete">Delete</button></span>
+        </div>`;
+    }).join('') : '<div class="pb-empty">None yet. Trades can still be marked Eval without an account.</div>';
+}
+
+async function accCall(path, opts, done) {
+    try { await TN.api(path, opts); await loadPlaybook(); TN.toast(done); }
+    catch (e) { TN.toast(e.message || 'Could not save.'); }
+}
+
+$('accAdd').addEventListener('submit', (e) => {
+    e.preventDefault();
+    const firm = $('accFirm').value.trim();
+    if (!firm) { $('accFirm').focus(); return; }
+    const body = { firm, size: parseFloat($('accSize').value) || null, stage: $('accStage').value, startDate: new Date().toISOString().slice(0, 10) };
+    $('accFirm').value = ''; $('accSize').value = '';
+    accCall('/api/prop', { method: 'POST', body: JSON.stringify(body) }, `Added ${firm}. Pick it on a trade's Account row.`);
+});
+
+$('pb-account').addEventListener('click', (e) => {
+    const btn = e.target.closest('[data-act]');
+    if (!btn) return;
+    const a = pbAccounts.find((x) => x._id === btn.closest('.pb-row').dataset.id);
+    if (!a) return;
+    const name = TN.accountName(a);
+    if (btn.dataset.act === 'stage') {
+        // Trades already logged keep their eval flag; only trades linked from now on take the new stage
+        const stage = a.stage === 'evaluation' ? 'funded' : 'evaluation';
+        accCall(`/api/prop/${a._id}`, { method: 'PUT', body: JSON.stringify({ stage }) }, `${name} is now ${stage === 'funded' ? 'funded' : 'an eval'}.${a.n && stage === 'funded' ? ' Its eval trades stay out of your real P&L.' : ''}`);
+        return;
+    }
+    const entries = (a.entries || []).length;
+    const lines = [
+        entries && `• The ${entries} fee${entries === 1 ? ' or payout you logged for it is' : 's and payouts you logged for it are'} deleted too.`,
+        a.n && `• Your ${a.n} trade${a.n === 1 ? ' on it stays' : 's on it stay'} in your journal, just not linked to any account.`,
+        a.n && a.stage === 'evaluation' && `• ${a.n === 1 ? 'It stays' : 'They stay'} out of your real P&L, because ${a.n === 1 ? 'it was' : 'they were'} eval trades.`,
+    ].filter(Boolean);
+    if (!confirm(`Delete ${name}?${lines.length ? `\n\n${lines.join('\n')}` : ''}`)) return;
+    accCall(`/api/prop/${a._id}`, { method: 'DELETE' }, `Deleted ${name}.`);
+});
 
 /* ── Delete account ────────────────────────────────────────────────────── */
 

@@ -82,30 +82,26 @@
                         <div class="prop"><label class="prop-k" for="date"><i>◷</i>Date</label>
                             <div class="inline"><input type="date" id="date"><span class="prop-aside" id="dayHint"></span></div></div>
                         <div class="prop"><label class="prop-k" for="direction"><i>↕</i>Side</label>
-                            <select id="direction"><option value="long">Long</option><option value="short">Short</option></select></div>
-                        <div class="prop"><label class="prop-k" for="model"><i>◇</i>Setup</label>
-                            <input type="text" id="model" placeholder="Empty" list="setupList"><datalist id="setupList"></datalist></div>
+                            <select id="direction"><option value="long">↑ Long</option><option value="short">↓ Short</option></select></div>
+                        <div class="prop"><span class="prop-k"><i>◇</i>Setup</span>
+                            <div id="model"></div></div>
                         <div class="prop"><label class="prop-k" for="shares"><i>#</i>Size</label>
                             <input type="number" id="shares" placeholder="Empty" min="0"></div>
                         <div class="prop"><label class="prop-k" for="profitLoss"><i>±</i>P&amp;L</label>
                             <input type="number" id="profitLoss" class="pl-input" step="0.01"></div>
                         <div class="prop"><label class="prop-k" for="result"><i>✓</i>Result</label>
-                            <select id="result"><option value="win">Win</option><option value="loss">Loss</option><option value="breakeven">Breakeven</option></select></div>
-                        <div class="prop"><label class="prop-k" for="session"><i>◔</i>Session</label>
-                            <select id="session">
-                                <option value="">Empty</option>
-                                <option value="pre-market">Pre-market</option><option value="morning">Morning</option><option value="midday">Midday</option>
-                                <option value="afternoon">Afternoon</option><option value="power-hour">Power hour</option><option value="after-hours">After hours</option>
-                            </select></div>
+                            <select id="result"><option value="win" data-tag="t-green">Win</option><option value="loss" data-tag="t-red">Loss</option><option value="breakeven" data-tag="t-gray">Breakeven</option></select></div>
+                        <div class="prop"><span class="prop-k"><i>◔</i>Session</span>
+                            <div id="session"></div></div>
+                        <div class="prop"><label class="prop-k" for="propAccount"><i>◫</i>Account</label>
+                            <div class="inline"><select id="propAccount"><option value="">None</option></select><span class="prop-aside" id="evalHint"></span></div></div>
                     </div>
 
                     <section class="sec">
                         <h2 class="sec-h">Plan <small>optional · prices are for reference, P&amp;L stays what you type</small></h2>
                         <div class="props">
-                            <div class="prop" hidden><label class="prop-k" for="propAccount"><i>◫</i>Prop account</label>
-                                <select id="propAccount"><option value="">None</option></select></div>
                             <div class="prop"><label class="prop-k" for="marketCondition"><i>≈</i>Market</label>
-                                <select id="marketCondition"><option value="">Empty</option><option value="trending">Trending</option><option value="ranging">Ranging</option><option value="volatile">Volatile</option><option value="calm">Calm</option></select></div>
+                                <select id="marketCondition"><option value="">Empty</option><option value="trending" data-tag="t-green">Trending</option><option value="ranging" data-tag="t-blue">Ranging</option><option value="volatile" data-tag="t-red">Volatile</option><option value="calm" data-tag="t-gray">Calm</option></select></div>
                             <div class="prop"><label class="prop-k" for="entryPrice"><i>→</i>Entry → exit</label>
                                 <div class="inline pair"><input type="number" id="entryPrice" step="any" placeholder="Entry" aria-label="Entry price"><span class="pair-sep" aria-hidden="true">→</span><input type="number" id="exitPrice" step="any" placeholder="Exit" aria-label="Exit price"><span class="prop-aside" id="rMultiple"></span></div></div>
                             <div class="prop"><label class="prop-k" for="stopLoss"><i>⊘</i>Stop · target</label>
@@ -124,16 +120,16 @@
                             <div class="prop"><label class="prop-k" for="emotionBefore"><i>←</i>Before</label>
                                 <select id="emotionBefore">
                                     <option value="">Empty</option>
-                                    <option value="confident">Confident</option><option value="calm">Calm</option><option value="disciplined">Disciplined</option>
-                                    <option value="neutral">Neutral</option><option value="excited">Excited</option><option value="anxious">Anxious</option>
-                                    <option value="fearful">Fearful</option><option value="greedy">Greedy</option><option value="impulsive">Impulsive</option>
+                                    <option value="confident" data-tag="t-blue">Confident</option><option value="calm" data-tag="t-gray">Calm</option><option value="disciplined" data-tag="t-green">Disciplined</option>
+                                    <option value="neutral" data-tag="t-gray">Neutral</option><option value="excited" data-tag="t-purple">Excited</option><option value="anxious" data-tag="t-yellow">Anxious</option>
+                                    <option value="fearful" data-tag="t-yellow">Fearful</option><option value="greedy" data-tag="t-red">Greedy</option><option value="impulsive" data-tag="t-red">Impulsive</option>
                                 </select></div>
                             <div class="prop"><label class="prop-k" for="emotionAfter"><i>→</i>After</label>
                                 <select id="emotionAfter">
                                     <option value="">Empty</option>
-                                    <option value="satisfied">Satisfied</option><option value="proud">Proud</option><option value="relieved">Relieved</option>
-                                    <option value="neutral">Neutral</option><option value="disappointed">Disappointed</option><option value="frustrated">Frustrated</option>
-                                    <option value="regretful">Regretful</option><option value="angry">Angry</option>
+                                    <option value="satisfied" data-tag="t-green">Satisfied</option><option value="proud" data-tag="t-green">Proud</option><option value="relieved" data-tag="t-blue">Relieved</option>
+                                    <option value="neutral" data-tag="t-gray">Neutral</option><option value="disappointed" data-tag="t-yellow">Disappointed</option><option value="frustrated" data-tag="t-yellow">Frustrated</option>
+                                    <option value="regretful" data-tag="t-red">Regretful</option><option value="angry" data-tag="t-red">Angry</option>
                                 </select></div>
                         </div>
                     </section>
@@ -141,20 +137,17 @@
                     <section class="sec">
                         <h2 class="sec-h">Review</h2>
                         <div class="props">
-                            <div class="prop" style="align-items:start;"><label class="prop-k" for="mistakeTagInput" style="padding-top:0.6rem;"><i>!</i>Mistakes</label>
-                                <div class="tag-col">
-                                    <input type="text" id="mistakeTagInput" placeholder="Type a mistake, press Enter">
-                                    <div class="chips" id="mistakeTagsList"></div>
-                                </div></div>
-                            <div class="prop" style="align-items:start;"><span class="prop-k" style="padding-top:0.45rem;"><i>§</i>Rules broken</span>
-                                <div><div class="rules-list" id="rulesList" role="group" aria-label="Rules this trade broke"></div><div class="rules-hint" id="rulesHint"></div></div></div>
+                            <div class="prop"><span class="prop-k"><i>!</i>Mistakes</span>
+                                <div id="mistakes"></div></div>
+                            <div class="prop"><span class="prop-k"><i>§</i>Rules broken</span>
+                                <div id="rules"></div></div>
                         </div>
                         <div class="block" style="margin-top:1rem;"><label class="f-label" for="whatWentRight">What went right</label><textarea id="whatWentRight" placeholder="Empty"></textarea></div>
                         <div class="block"><label class="f-label" for="whatWentWrong">What went wrong</label><textarea id="whatWentWrong" placeholder="Empty"></textarea></div>
                     </section>
 
                     <section class="sec">
-                        <h2 class="sec-h">Charts <small>up to 6 · pick, drop or paste a screenshot</small></h2>
+                        <h2 class="sec-h">Charts</h2>
                         <div class="shots" id="shots"></div>
                     </section>
 

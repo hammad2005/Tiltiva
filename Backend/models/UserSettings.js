@@ -63,6 +63,12 @@ const userSettingsSchema = new mongoose.Schema({
   rules: [{
     type: String,
     trim: true
+  }],
+
+  // The user's own session names, e.g. "London open" (↔ Trade.session)
+  sessions: [{
+    type: String,
+    trim: true
   }]
 
 }, {

@@ -14,6 +14,7 @@
  *   setup   → UserSettings.customModels       ↔ Trade.model        (one per trade)
  *   mistake → UserSettings.customMistakeTags  ↔ Trade.mistakeTag   (array)
  *   rule    → UserSettings.rules              ↔ Trade.brokenRules  (array)
+ *   session → UserSettings.sessions           ↔ Trade.session      (one per trade)
  *
  * Renaming to a name that already exists merges the two: every trade ends up with
  * the surviving name once, so a typo like "ORB breakuot" can be folded into "ORB breakout".
@@ -31,14 +32,16 @@ const KINDS = {
   setup:   { list: 'customModels',      field: 'model',       array: false },
   mistake: { list: 'customMistakeTags', field: 'mistakeTag',  array: true },
   rule:    { list: 'rules',             field: 'brokenRules', array: true },
+  session: { list: 'sessions',          field: 'session',     array: false, max: 40 },
 };
-const MAX_NAME = 80;
+const MAX_NAME = 80, MAX_ITEMS = 200;   // per list
+const KIND_NAMES = 'setup, mistake, rule or session';
 
-// A trimmed name of 1–80 characters, or null
-function cleanName(v) {
+// A trimmed name of 1–max characters (80, sessions 40), or null
+function cleanName(v, max = MAX_NAME) {
   if (typeof v !== 'string') return null;
   const s = v.trim();
-  return s && s.length <= MAX_NAME ? s : null;
+  return s && s.length <= max ? s : null;
 }
 
 async function settingsFor(userId) {
@@ -57,10 +60,11 @@ router.get('/', async (req, res) => {
 
 // ── POST /api/settings/items ───────────────────────────────────────────────────
 async function addItem(userId, kind, rawName) {
-  const k = KINDS[kind], name = cleanName(rawName);
+  const k = KINDS[kind], name = k && cleanName(rawName, k.max);
   if (!k || !name) return null;
   const settings = await settingsFor(userId);
   if (!settings[k.list].includes(name)) {
+    if (settings[k.list].length >= MAX_ITEMS) return 'full';
     settings[k.list].push(name);
     await settings.save();
   }
@@ -70,7 +74,8 @@ async function addItem(userId, kind, rawName) {
 router.post('/items', async (req, res) => {
   try {
     const settings = await addItem(req.user._id, req.body.kind, req.body.name);
-    if (!settings) return res.status(400).json({ message: `kind must be setup, mistake or rule, and name 1–${MAX_NAME} characters` });
+    if (settings === 'full') return res.status(400).json({ message: `That list is full (${MAX_ITEMS}). Remove some in Settings first.` });
+    if (!settings) return res.status(400).json({ message: `kind must be ${KIND_NAMES}, and the name 1–${MAX_NAME} characters (sessions 40)` });
     res.json({ success: true, settings });
   } catch (error) {
     res.status(500).json({ message: 'Error adding item' });
@@ -81,7 +86,7 @@ router.post('/items', async (req, res) => {
 router.post('/models', async (req, res) => {
   try {
     const settings = await addItem(req.user._id, 'setup', req.body.model);
-    if (!settings) return res.status(400).json({ message: `Setup name must be 1–${MAX_NAME} characters` });
+    if (!settings || settings === 'full') return res.status(400).json({ message: `Setup name must be 1–${MAX_NAME} characters, at most ${MAX_ITEMS} setups` });
     res.json({ success: true, settings });
   } catch (error) {
     res.status(500).json({ message: 'Error adding setup' });
@@ -91,8 +96,8 @@ router.post('/models', async (req, res) => {
 // ── PUT /api/settings/items — rename or merge ──────────────────────────────────
 router.put('/items', async (req, res) => {
   try {
-    const k = KINDS[req.body.kind], from = cleanName(req.body.from), to = cleanName(req.body.to);
-    if (!k || !from || !to) return res.status(400).json({ message: `kind must be setup, mistake or rule, and both names 1–${MAX_NAME} characters` });
+    const k = KINDS[req.body.kind], from = cleanName(req.body.from), to = k && cleanName(req.body.to, k.max);
+    if (!k || !from || !to) return res.status(400).json({ message: `kind must be ${KIND_NAMES}, and both names 1–${MAX_NAME} characters (sessions 40)` });
     const user = req.user._id;
     let changed = 0;
 

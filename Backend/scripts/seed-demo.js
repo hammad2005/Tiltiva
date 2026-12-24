@@ -66,6 +66,8 @@ const EDGE = {
 const GOOD = ['calm', 'disciplined', 'confident'];
 const BAD = ['impulsive', 'greedy', 'anxious', 'fearful'];
 const SESSION_EDGE = { 'pre-market': -0.02, morning: 0.08, midday: -0.14, afternoon: -0.02, 'power-hour': -0.05 };
+// Saved under the names a trader would type (sessions are the user's own words now)
+const SESSION_NAME = { 'pre-market': 'Pre-market', morning: 'NY open', midday: 'Midday', afternoon: 'Afternoon', 'power-hour': 'Power hour' };
 const DAYS = ['Sunday', 'Monday', 'Tuesday', 'Wednesday', 'Thursday', 'Friday', 'Saturday'];
 const DAY_EDGE = { Monday: 0, Tuesday: 0.07, Wednesday: 0.04, Thursday: 0, Friday: -0.14 };
 
@@ -155,7 +157,7 @@ function buildTrades(userId) {
         date: new Date(d),
         tradingDay: day,
         direction: dir === 1 ? 'long' : 'short',
-        session,
+        session: SESSION_NAME[session],
         model: setup,
         shares: size,
         profitLoss,
@@ -239,7 +241,10 @@ function buildProp(userId) {
     const futures = accounts.find((x) => x.label === '50K eval #2'), cfd = accounts.find((x) => x.label === '50K two-step');
     await Trade.updateMany({ user: user._id, symbol: { $in: ['NQ', 'ES'] }, date: { $gte: futures.startDate } }, { propAccount: futures._id });
     await Trade.updateMany({ user: user._id, symbol: { $in: ['EURUSD', 'GBPUSD'] }, date: { $gte: cfd.startDate } }, { propAccount: cfd._id });
-    await UserSettings.create({ user: user._id, customModels: SETUPS, customMistakeTags: Object.keys(WRONG).filter(Boolean), rules: Object.keys(RULES) });
+    // The newest FX trades are on the running evaluation: practice money, shown apart from real P&L
+    const evalAcc = accounts.find((x) => x.label === '100K two-step');
+    await Trade.updateMany({ user: user._id, symbol: { $in: ['EURUSD', 'GBPUSD'] }, date: { $gte: evalAcc.startDate } }, { propAccount: evalAcc._id, isEval: true });
+    await UserSettings.create({ user: user._id, customModels: SETUPS, customMistakeTags: Object.keys(WRONG).filter(Boolean), rules: Object.keys(RULES), sessions: Object.values(SESSION_NAME) });
 
     const total = round(trades.reduce((s, t) => s + t.profitLoss, 0), 2);
     const won = trades.filter((t) => t.result === 'win').length;

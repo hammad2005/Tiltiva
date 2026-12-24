@@ -40,13 +40,14 @@ function applyDateFilter(trades) {
 function buildPerformance(trades) {
     const total = trades.length;
     const wTrades = trades.filter((t) => t.result === 'win'), lTrades = trades.filter((t) => t.result === 'loss');
-    const sumW = wTrades.reduce((s, t) => s + pl(t), 0);
-    const sumL = Math.abs(lTrades.reduce((s, t) => s + pl(t), 0));
-    const totalPL = trades.reduce((s, t) => s + pl(t), 0);
+    // Money is real money: eval trades count as trades but add nothing (TN.realPL)
+    const sumW = wTrades.reduce((s, t) => s + TN.realPL(t), 0);
+    const sumL = Math.abs(lTrades.reduce((s, t) => s + TN.realPL(t), 0));
+    const totalPL = trades.reduce((s, t) => s + TN.realPL(t), 0);
     const avgWin = wTrades.length ? sumW / wTrades.length : 0;
     const avgLoss = lTrades.length ? sumL / lTrades.length : 0;
     const wr = total ? wTrades.length / total : 0;
-    const pls = trades.map(pl);
+    const pls = trades.map(TN.realPL);
     return {
         headers: ['Metric', 'Value'],
         rows: [
@@ -82,7 +83,7 @@ function groupRows(trades, keyOf, withAvg) {
     trades.forEach((t) => {
         const k = keyOf(t);
         const s = (map[k] = map[k] || { trades: 0, wins: 0, losses: 0, pl: 0 });
-        s.trades++; s.pl += pl(t);
+        s.trades++; s.pl += TN.realPL(t);
         if (t.result === 'win') s.wins++;
         if (t.result === 'loss') s.losses++;
     });

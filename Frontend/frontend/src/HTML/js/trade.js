@@ -16,8 +16,9 @@ const tradeId = decodeURIComponent(location.pathname.split('/')[2] || '');
 let all = [];          // oldest → newest
 let trade = null;
 let idx = -1;
-let mistakeTags = [];
-let userRules = [];    // from Settings → Playbook
+let settings = {};     // the user's lists: setups, sessions, mistakes, rules
+const pick = {};       // TN.picker fields, built on first load
+const pv = (k) => (pick[k] ? pick[k].value() : (k === 'mistakes' || k === 'rules' ? [] : ''));
 let charts = null;     // charts.js, mounted once the trade is found; uploads go straight to the server
 let confSet = false;   // confidence is optional, but a range input always has a value
 let snapshot = '';
@@ -29,7 +30,7 @@ async function load() {
     try {
         const [t, s] = await Promise.all([TN.api('/api/trades'), TN.api('/api/settings').catch(() => ({})), TN.propAccounts($('propAccount'))]);
         trades = t.trades || [];
-        userRules = (s.settings && s.settings.rules) || [];
+        settings = s.settings || {};
     }
     catch (e) { $('loadState').innerHTML = `<strong>Couldn't load the trade.</strong>${esc(e.message)}`; return; }
     // API is newest first; reverse + stable sort keeps same-day trades oldest first
@@ -40,6 +41,7 @@ async function load() {
         return;
     }
     trade = all[idx];
+    if (!pick.model) buildPickers();
     $('loadState').hidden = true;
     $('tradeForm').hidden = false;
     fill();
@@ -47,29 +49,43 @@ async function load() {
     if (!charts) charts = Charts.mount($('shots'), { tradeId });
 }
 
+// Pickers over your own lists, then names from past trades (most used first)
+function buildPickers() {
+    const used = (field) => {
+        const count = {};
+        all.forEach((t) => [].concat(t[field] || []).forEach((v) => { count[v] = (count[v] || 0) + 1; }));
+        return Object.keys(count).sort((a, b) => count[b] - count[a]);
+    };
+    const changed = () => { renderLive(); checkDirty(); };
+    const uses = (field) => (v) => all.filter((t) => [].concat(t[field] || []).includes(v)).length;
+    pick.model = TN.picker($('model'), { kind: 'setup', label: 'Setup', count: uses('model'), options: [...(settings.customModels || []), ...used('model')], onChange: changed });
+    pick.session = TN.picker($('session'), { kind: 'session', label: 'Session', count: uses('session'), options: [...(settings.sessions || []), ...used('session')], onChange: changed });
+    pick.mistakes = TN.picker($('mistakes'), { kind: 'mistake', label: 'Mistakes', multiple: true, color: 't-red', count: uses('mistakeTag'), options: [...used('mistakeTag'), ...(settings.customMistakeTags || [])], onChange: changed });
+    pick.rules = TN.picker($('rules'), { kind: 'rule', label: 'Rules broken', multiple: true, color: 't-yellow', placeholder: 'None broken', count: uses('brokenRules'), options: [...(settings.rules || []), ...used('brokenRules')], onChange: changed });
+}
+
 function fill() {
     const t = trade;
     $('symbol').value = t.symbol || '';
     $('date').value = t.date ? String(t.date).slice(0, 10) : '';
     $('direction').value = t.direction || 'long';
-    $('model').value = t.model || '';
+    pick.model.set(t.model || '');
     $('shares').value = t.shares ?? '';
     $('profitLoss').value = t.profitLoss == null ? '' : Math.round(t.profitLoss * 100) / 100;   // hide float noise like -91.65000000000089
     $('result').value = t.result || 'breakeven';
-    $('session').value = t.session || '';
+    pick.session.set(t.session || '');
     $('riskReward').value = t.riskRewardRatio || '';
     for (const f of ['entryPrice', 'exitPrice', 'stopLoss', 'takeProfit']) $(f).value = t[f] ?? '';
     $('marketCondition').value = t.marketCondition || '';
-    $('propAccount').value = t.propAccount || '';
+    $('propAccount').value = TN.accountValue(t);
     confSet = t.confidenceLevel != null;
     $('confidenceLevel').value = t.confidenceLevel ?? 5;
     $('emotionBefore').value = t.emotionBefore || '';
     $('emotionAfter').value = t.emotionAfter || '';
     $('whatWentRight').value = t.whatWentRight || '';
     $('whatWentWrong').value = t.whatWentWrongI || '';
-    mistakeTags = Array.isArray(t.mistakeTag) ? [...t.mistakeTag] : [];
-    TN.renderRules($('rulesList'), $('rulesHint'), userRules, t.brokenRules || []);
-    renderTags();
+    pick.mistakes.set(Array.isArray(t.mistakeTag) ? t.mistakeTag : []);
+    pick.rules.set(t.brokenRules || []);
     renderLive();
     snapshot = state();
     checkDirty();
@@ -85,8 +101,12 @@ function renderLive() {
     $('bigPL').className = `big-pl ${plClass(v)}`;
     $('profitLoss').classList.remove('win', 'loss');
     if (plClass(v)) $('profitLoss').classList.add(plClass(v));
-    const cond = $('marketCondition').value;
-    $('headTags').innerHTML = `${TN.sideTag($('direction').value)} ${$('model').value ? TN.tag($('model').value) : ''} ${cond ? TN.tag(cond, 't-gray') : ''} <span>${esc(weekday($('date').value))}</span>`;
+    const cond = $('marketCondition').selectedOptions[0];
+    // Same rule as the server: keeping the link keeps the trade's eval flag, a new link takes the account's stage
+    const acc = $('propAccount').value;
+    const evalPick = TN.isEvalPick($('propAccount')) || (trade.isEval && !!trade.propAccount && acc === trade.propAccount);
+    $('evalHint').textContent = evalPick ? 'kept apart from your real P&L' : '';
+    $('headTags').innerHTML = `${TN.sideTag($('direction').value)} ${pv('model') ? TN.tag(pv('model')) : ''} ${cond?.value ? TN.tag(cond.value, cond.dataset.tag) : ''} ${evalPick ? TN.tag('Eval', 't-yellow') : ''} <span>${esc(weekday($('date').value))}</span>`;
     const price = (id) => parseFloat($(id).value);
     const { rr, r } = TN.plan({ entry: price('entryPrice'), exit: price('exitPrice'), stop: price('stopLoss'), target: price('takeProfit') });
     $('rrHint').textContent = rr && rr !== $('riskReward').value.trim() ? `stop & target say ${rr}` : '';
@@ -94,33 +114,21 @@ function renderLive() {
     $('rMultiple').className = `prop-aside ${plClass(r || 0)}`;
     $('dayHint').textContent = weekday($('date').value).split(',')[0];
     $('confidenceValue').textContent = confSet ? `${$('confidenceLevel').value} / 10` : 'Empty';
+    TN.rangeFill($('confidenceLevel'));
+    $('confidenceLevel').classList.toggle('unset', !confSet);
     $('clearConf').hidden = !confSet;
     const sym = $('symbol').value.trim().toUpperCase() || 'Trade';
     $('crumbSym').textContent = sym;
     document.title = `${sym} · ${$('date').value} - Tiltiva`;
 }
 
-function renderTags() {
-    $('mistakeTagsList').innerHTML = mistakeTags.map((t) =>
-        `<span class="tag t-red chip">${esc(t)}<button type="button" data-click="removeTag" data-arg="${attr(t)}" aria-label="Remove ${attr(t)}">×</button></span>`).join('');
-    checkDirty();
-}
-function removeTag(t) { mistakeTags = mistakeTags.filter((x) => x !== t); renderTags(); }
-$('mistakeTagInput').addEventListener('keydown', (e) => {
-    if (e.key !== 'Enter') return;
-    e.preventDefault();
-    const t = e.target.value.trim();
-    if (t && !mistakeTags.includes(t)) { mistakeTags.push(t); renderTags(); }
-    e.target.value = '';
-});
-
 function clearConfidence() { confSet = false; renderLive(); checkDirty(); }
 $('confidenceLevel').addEventListener('input', () => { confSet = true; });
 
 /* ── Dirty tracking ────────────────────────────────────────────────────── */
 
-const FIELDS = ['symbol', 'date', 'direction', 'model', 'shares', 'profitLoss', 'result', 'session', 'riskReward', 'entryPrice', 'exitPrice', 'stopLoss', 'takeProfit', 'marketCondition', 'propAccount', 'confidenceLevel', 'emotionBefore', 'emotionAfter', 'whatWentRight', 'whatWentWrong'];
-const state = () => JSON.stringify([FIELDS.map((f) => $(f).value), confSet, mistakeTags, TN.brokenRules($('rulesList'))]);
+const FIELDS = ['symbol', 'date', 'direction', 'shares', 'profitLoss', 'result', 'riskReward', 'entryPrice', 'exitPrice', 'stopLoss', 'takeProfit', 'marketCondition', 'propAccount', 'confidenceLevel', 'emotionBefore', 'emotionAfter', 'whatWentRight', 'whatWentWrong'];
+const state = () => JSON.stringify([FIELDS.map((f) => $(f).value), confSet, pv('model'), pv('session'), pv('mistakes'), pv('rules')]);
 const dirty = () => trade && state() !== snapshot;
 function checkDirty() { $('savebar').hidden = !dirty(); }
 
@@ -143,7 +151,7 @@ async function save() {
         symbol,
         date: $('date').value,
         direction: $('direction').value,
-        strategy: $('model').value.trim(),
+        strategy: pv('model'),
         shares: $('shares').value || null,
         profitLoss: parseFloat($('profitLoss').value) || 0,
         result: $('result').value,
@@ -152,15 +160,15 @@ async function save() {
         stopLoss: $('stopLoss').value,
         takeProfit: $('takeProfit').value,
         marketCondition: $('marketCondition').value,
-        propAccount: $('propAccount').value || null,
+        ...TN.accountBody($('propAccount').value),
         notes: {
-            session: $('session').value || null,
+            session: pv('session') || null,
             riskRewardRatio: $('riskReward').value.trim() || null,
             confidenceLevel: confSet ? parseInt($('confidenceLevel').value) : null,
             emotionBefore: $('emotionBefore').value || null,
             emotionAfter: $('emotionAfter').value || null,
-            mistakeTags,
-            brokenRules: TN.brokenRules($('rulesList')),
+            mistakeTags: pv('mistakes'),
+            brokenRules: pv('rules'),
             whatWentRight: $('whatWentRight').value || null,
             whatWentWrong: $('whatWentWrong').value || null,
         },
@@ -205,15 +213,17 @@ function renderStatic() {
         el.title = t ? `${t.symbol} · ${TN.date(t.date)} · ${money(pl(t))}` : '';
     }
 
-    const before = sum(all.slice(0, idx).map(pl)), after = before + pl(trade);
+    const before = sum(all.slice(0, idx).map(TN.realPL)), after = before + TN.realPL(trade);   // real money; eval trades add nothing
     $('ctxNth').textContent = `trade ${idx + 1} of ${all.length}`;
-    $('ctxRunning').innerHTML = `<span class="num">${money(before)} ${pl(trade) >= 0 ? '+' : '−'} ${money(Math.abs(pl(trade)), { sign: false })} =</span> ${m(after)}`;
+    $('ctxRunning').innerHTML = trade.isEval
+        ? `${m(before)} <span class="eval-note">· eval trade, not counted</span>`
+        : `<span class="num">${money(before)} ${pl(trade) >= 0 ? '+' : '−'} ${money(Math.abs(pl(trade)), { sign: false })} =</span> ${m(after)}`;
 
     const day = String(trade.date).slice(0, 10);
     const sameDay = all.filter((t) => String(t.date).slice(0, 10) === day && t._id !== trade._id);
     $('ctxDayK').textContent = `Same day · ${TN.date(day + 'T12:00:00', { weekday: 'short', month: 'short', day: 'numeric' })}`;
     $('ctxDay').innerHTML = sameDay.length
-        ? `<div class="ctx-list">${sameDay.map((t) => link(t, esc(t.symbol))).join('')}</div><div class="dim" style="margin-top:0.3rem">Day total ${m(sum([trade, ...sameDay].map(pl)))}</div>`
+        ? `<div class="ctx-list">${sameDay.map((t) => link(t, esc(t.symbol))).join('')}</div><div class="dim" style="margin-top:0.3rem">Day total ${m(sum([trade, ...sameDay].map(TN.realPL)))}${TN.evalNote([trade, ...sameDay])}</div>`
         : '<span class="dim">The only trade that day.</span>';
 
     const bySym = all.filter((t) => t.symbol === trade.symbol);
@@ -228,8 +238,6 @@ function renderStatic() {
         ? tags.map((tg) => { const ts = all.filter((t) => (t.mistakeTag || []).includes(tg)); return `<div style="margin-top:0.2rem"><span class="tag t-red">${esc(tg)}</span> <span class="dim"><span class="num">${ts.length}×</span>, ${m(sum(ts.map(pl)))}</span></div>`; }).join('')
         : '<span class="dim">None tagged on this trade.</span>';
 
-    const setups = [...new Set(all.map((t) => t.model).filter(Boolean))].sort();
-    $('setupList').innerHTML = setups.map((s) => `<option value="${attr(s)}">`).join('');
     $('metaLine').textContent = trade.createdAt ? `Logged ${new Date(trade.createdAt).toLocaleString()}${trade.updatedAt && trade.updatedAt !== trade.createdAt ? ` · edited ${new Date(trade.updatedAt).toLocaleString()}` : ''}` : '';
 }
 

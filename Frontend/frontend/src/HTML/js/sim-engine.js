@@ -11,6 +11,9 @@
  *   fixed     floor = size − maxDD, never moves (CFD style)
  *   eod       floor trails the highest end-of-day balance by maxDD (futures)
  * Trailing floors stop rising once they reach the starting balance, as most firms do.
+ *
+ * simulate(..., keep) also returns the first `keep` runs trade by trade, for the chart:
+ * paths: [{ end: 'pass' | 'blown' | 'out', days, pts: [balance at start, after each trade…] }]
  */
 (function (root) {
   // Whole days of R multiples, oldest first. Trades: [{ date, profitLoss }]
@@ -40,27 +43,30 @@
     return out;
   }
 
-  function simulate(days, rules, risk, picks, runs) {
+  function simulate(days, rules, risk, picks, runs, keep = 0) {
     const { size, target, maxDD, type, dailyLimit, maxDays } = rules;
     let pass = 0, blown = 0, out = 0;
-    const passDays = [];
+    const passDays = [], paths = [];
     for (let r = 0; r < runs; r++) {
       let bal = size, peak = size, floor = size - maxDD, end = null, d = 0;
+      const pts = r < keep ? [bal] : null;
       while (d < maxDays && !end) {
         const day = days[picks[r * maxDays + d]];
         d++;
         const open = bal;
         for (let i = 0; i < day.length; i++) {
           bal += day[i] * risk;
+          if (pts) pts.push(bal);
           if (bal <= floor || (dailyLimit > 0 && open - bal >= dailyLimit)) { end = 'blown'; break; }
           if (bal >= size + target) { end = 'pass'; break; }
         }
         if (!end && type === 'eod' && bal > peak) { peak = bal; floor = Math.max(floor, Math.min(peak - maxDD, size)); }
       }
       if (end === 'pass') { pass++; passDays.push(d); } else if (end === 'blown') blown++; else out++;
+      if (pts) paths.push({ end: end || 'out', days: d, pts });
     }
     passDays.sort((a, b) => a - b);
-    return { pass: pass / runs, blown: blown / runs, out: out / runs, medianDays: passDays.length ? passDays[Math.floor(passDays.length / 2)] : null };
+    return { pass: pass / runs, blown: blown / runs, out: out / runs, medianDays: passDays.length ? passDays[Math.floor(passDays.length / 2)] : null, paths };
   }
 
   const api = { prepare, draws, simulate };

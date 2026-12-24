@@ -42,3 +42,10 @@ test('the same picks give the same answer, and more risk blows more accounts', (
   assert.deepEqual(a, b);
   assert.ok(simulate(days, rules, 1500, picks, 500).blown > simulate(days, rules, 150, picks, 500).blown);
 });
+
+test('keep returns that many runs trade by trade, ending where the run ended', () => {
+  const r = simulate([[1, 1], [-1]], rules, 1000, Uint32Array.from([0, 0, ...new Array(28).fill(1)]), 1, 1);
+  assert.equal(r.paths.length, 1);
+  assert.deepEqual(r.paths[0], { end: 'pass', days: 2, pts: [50000, 51000, 52000, 53000] });   // +1000 ×3 hits the 3,000 target on day 2
+  assert.equal(simulate([[1]], rules, 1000, new Uint32Array(30), 1).paths.length, 0);           // nothing kept by default
+});

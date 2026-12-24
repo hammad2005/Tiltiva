@@ -62,7 +62,7 @@ window.Charts = (function () {
           ${it.preview ? `<img src="${it.preview}" alt="Chart ${i + 1}">` : ''}
           <button type="button" class="shot-x" data-i="${i}" aria-label="Remove chart ${i + 1}">×</button>
         </figure>`).join('') +
-        (items.length < MAX ? `<label class="shot-add"><input type="file" accept="${TYPES.join(',')}" multiple hidden><span>Add chart</span><small>or drop / paste an image</small></label>` : '');
+        (items.length < MAX ? `<label class="shot-add"><input type="file" accept="${TYPES.join(',')}" multiple hidden><span>+ Add chart</span><small>or paste / drop one</small></label>` : '');
       const input = el.querySelector('input[type=file]');
       if (input) input.addEventListener('change', () => { add([...input.files]); input.value = ''; });
     }

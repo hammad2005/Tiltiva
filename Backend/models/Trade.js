@@ -75,11 +75,11 @@ const tradeSchema = new mongoose.Schema({
 
   // ── Session ──────────────────────────────────────────────────────────────────
 
-  // The market session during which the trade was active.
-  // Used in analytics to reveal which sessions are most profitable.
+  // The market session during which the trade was active, in the user's own words
+  // (their list lives in UserSettings.sessions). Older trades hold keys like "morning".
   session: {
     type: String,
-    enum: ['pre-market', 'morning', 'midday', 'afternoon', 'power-hour', 'after-hours'],
+    maxlength: [40, 'Session names are 40 characters at most'],
     default: null
   },
 
@@ -161,6 +161,11 @@ const tradeSchema = new mongoose.Schema({
 
   // The prop firm account the trade was taken in (optional). The simulator can replay
   // one account's trades; deleting the account unlinks its trades (routes/prop.js).
+  // Logged on an evaluation account: practice money, kept out of money totals (shown apart).
+  // Set by the server from the account's stage when the trade is linked, and kept after the
+  // account is funded, so eval profits never turn into real ones.
+  isEval: { type: Boolean, default: false },
+
   propAccount: { type: mongoose.Schema.Types.ObjectId, ref: 'PropAccount', default: null },
 
   // Dollar amount the user was willing to risk on this trade (i.e. the "1R" value).

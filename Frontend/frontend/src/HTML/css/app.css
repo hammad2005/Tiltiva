@@ -201,6 +201,30 @@ button:disabled { opacity: 0.55; cursor: not-allowed; }
 .app input[type="checkbox"], .app input[type="radio"] { width: auto; accent-color: var(--ink); }
 .app select { appearance: none; padding-right: 2rem; background: var(--surface) url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 12 12'%3E%3Cpath d='M3 4.5l3 3 3-3' fill='none' stroke='%239b9a97' stroke-width='1.5' stroke-linecap='round'/%3E%3C/svg%3E") right 0.6rem center / 0.75rem no-repeat; }
 
+/* ── Dropdown menus: TN.select (every select) and TN.picker share the look ─ */
+.pk-menu { z-index: 30; max-height: 16rem; overflow: auto; list-style: none; margin: 0; padding: 0.3rem; background: var(--surface); border: 1px solid var(--line); border-radius: 8px; box-shadow: 0 8px 24px rgba(15, 15, 15, 0.12); animation: menu-in 0.1s ease-out; }
+.pk-menu li { padding: 0.35rem 0.5rem; border-radius: 5px; cursor: pointer; font-size: 0.9rem; }
+.pk-menu li.on { background: var(--hover); }
+.pk-menu .pk-empty { color: var(--faint); cursor: default; font-size: 0.85rem; }
+@keyframes menu-in { from { opacity: 0; transform: translateY(-3px); } }
+@media (prefers-reduced-motion: reduce) { .pk-menu { animation: none; } }
+.sel { position: relative; min-width: 0; }
+.sel-btn { display: flex; align-items: center; gap: 0.4rem; width: 100%; min-height: 2.55rem; padding: 0.45rem 2rem 0.45rem 0.65rem; font: inherit; font-size: 0.9rem; color: var(--ink); text-align: left; cursor: pointer;
+    background: var(--surface) url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 12 12'%3E%3Cpath d='M3 4.5l3 3 3-3' fill='none' stroke='%239b9a97' stroke-width='1.5' stroke-linecap='round'/%3E%3C/svg%3E") right 0.6rem center / 0.75rem no-repeat;
+    border: 1px solid var(--field); border-radius: 6px; transition: border-color 0.15s, box-shadow 0.15s, background-color 0.12s; }
+.sel-btn:hover { border-color: var(--faint); }
+.sel-btn:focus-visible, .sel-btn[aria-expanded="true"] { outline: none; border-color: var(--ink); box-shadow: 0 0 0 3px rgba(55, 53, 47, 0.1); }
+.sel-btn:disabled { opacity: 0.55; cursor: default; }
+.sel-btn > span { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.prop .sel-empty { color: var(--faint); }   /* an unset property; elsewhere "" means "All …" */
+.sel-menu { position: fixed; z-index: 80; top: 0; left: 0; max-width: min(24rem, calc(100vw - 16px)); }
+.sel-menu li[data-i] { display: flex; align-items: center; gap: 0.5rem; white-space: nowrap; }
+.sel-note { color: var(--faint); font-size: 0.75rem; }
+.sel-check { margin-left: auto; padding-left: 0.75rem; color: var(--muted); font-size: 0.8rem; }
+.sel-more { position: sticky; bottom: -0.3rem; margin: 0.3rem -0.3rem -0.3rem; padding: 0.5rem 0.8rem !important; background: var(--surface); border-top: 1px solid var(--line); border-radius: 0 !important; cursor: default !important; }
+.sel-more a { color: var(--muted); font-size: 0.82rem; text-decoration: none; }
+.sel-more a:hover { color: var(--ink); }
+
 /* ── Segmented filter (All time / Week / Month …) ───────────────────────── */
 .segmented { display: inline-flex; background: var(--sunken); border-radius: 6px; padding: 2px; gap: 2px; }
 .segmented button {
@@ -249,6 +273,7 @@ button:disabled { opacity: 0.55; cursor: not-allowed; }
 }
 .toast.show { opacity: 1; transform: translate(-50%, 0); }
 .callout[hidden] { display: none; }
+.eval-note { color: var(--faint); white-space: nowrap; }
 .callout { display: flex; gap: 0.6rem; padding: 0.75rem 0.9rem; border-radius: 6px; background: var(--hover); font-size: 0.875rem; }
 .callout.error { background: var(--danger-bg); color: var(--loss); }
 .callout.success { background: var(--success-bg); color: var(--win); }
@@ -302,3 +327,4 @@ button:disabled { opacity: 0.55; cursor: not-allowed; }
 .demo-bar { margin-bottom: 1.5rem; border-radius: 6px; display: flex; flex-wrap: wrap; justify-content: space-between; align-items: center; gap: 0.4rem 1rem; padding: 0.6rem 1.25rem; background: var(--sunken); border: 1px solid var(--line); font-size: 0.85rem; color: var(--muted); }
 .demo-bar b { color: var(--ink); font-weight: 600; }
 .demo-bar a { color: var(--ink); font-weight: 500; text-underline-offset: 3px; }
+.eval-tag { font-family: var(--mono); font-size: 0.68rem; color: var(--faint); border: 1px solid var(--line); border-radius: 3px; padding: 0 0.25rem; margin-right: 0.4rem; vertical-align: 1px; }

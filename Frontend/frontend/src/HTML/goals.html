@@ -90,7 +90,7 @@
                 <div><label class="f-label" for="targetValue">Target</label><input type="number" id="targetValue" placeholder="10000" step="any"></div>
                 <div><label class="f-label" for="targetDate">Deadline <span class="muted">(optional)</span></label><input type="date" id="targetDate"></div>
                 <div id="statusField" hidden><label class="f-label" for="goalStatus">Status</label>
-                    <select id="goalStatus"><option value="active">Active</option><option value="paused">Paused</option><option value="completed">Completed</option><option value="failed">Failed</option></select></div>
+                    <select id="goalStatus"><option value="active" data-tag="t-blue">Active</option><option value="paused" data-tag="t-gray">Paused</option><option value="completed" data-tag="t-green">Completed</option><option value="failed" data-tag="t-red">Failed</option></select></div>
                 <div class="full" id="autoField">
                     <label class="check"><input type="checkbox" id="goalAuto" checked> Update from my journal</label>
                     <p class="f-help">Progress is worked out from your trades between the start date and the deadline, so you never type it in.</p></div>

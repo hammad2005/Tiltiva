@@ -47,12 +47,12 @@ function renderCalendar() {
     const prefix = keyFor(year, month, 1).slice(0, 7);
     const monthDays = Object.keys(byDay).filter((k) => k.startsWith(prefix)).sort();
     const monthTrades = monthDays.flatMap((k) => byDay[k]);
-    const dayNet = Object.fromEntries(monthDays.map((k) => [k, sum(byDay[k].map(pl))]));
+    const dayNet = Object.fromEntries(monthDays.map((k) => [k, sum(byDay[k].map(TN.realPL))]));   // real money; eval shown apart
     const maxAbs = Math.max(1, ...Object.values(dayNet).map(Math.abs));
 
     // Month stats
     const wins = monthTrades.filter((t) => t.result === 'win').length;
-    const net = sum(monthTrades.map(pl));
+    const net = sum(monthTrades.map(TN.realPL));
     const green = monthDays.filter((k) => dayNet[k] > 0).length;
     const best = monthDays.reduce((a, k) => (a === null || dayNet[k] > dayNet[a] ? k : a), null);
     const worst = monthDays.reduce((a, k) => (a === null || dayNet[k] < dayNet[a] ? k : a), null);
@@ -61,7 +61,7 @@ function renderCalendar() {
         ? `${monthTrades.length} trade${monthTrades.length === 1 ? '' : 's'} over ${monthDays.length} day${monthDays.length === 1 ? '' : 's'}`
         : 'No trades this month.';
     $('stats').innerHTML =
-        stat('Net P&amp;L', money(net), plClass(net), `${monthTrades.length} trades`) +
+        stat('Net P&amp;L', money(net), plClass(net), `${monthTrades.length} trades${TN.evalNote(monthTrades)}`) +
         stat('Win rate', monthTrades.length ? `${((wins / monthTrades.length) * 100).toFixed(1)}%` : '—', '', `${wins} won`) +
         stat('Green days', monthDays.length ? `${green} / ${monthDays.length}` : '—', '', 'days that ended up') +
         stat('Best day', best && dayNet[best] > 0 ? money(dayNet[best]) : '—', best && dayNet[best] > 0 ? 'win' : '', best && dayNet[best] > 0 ? short(best) : 'no green day') +
@@ -87,11 +87,13 @@ function renderCalendar() {
                 <span class="n">${day.getDate()}</span>
                 ${ts.length ? `<span class="dots">${ts.map((t) => `<i class="${t.result === 'win' ? 'w' : t.result === 'loss' ? 'l' : ''}"></i>`).join('')}</span>
                 <span class="cnt">${ts.length} trade${ts.length === 1 ? '' : 's'}</span>
-                <span class="pl ${plClass(v)}">${money(v)}</span><span class="pl-s ${plClass(v)}">${compact(v)}</span>` : ''}
+                ${ts.every((t) => t.isEval)
+                    ? `<span class="pl eval-note" title="Eval trades only: not counted">${money(sum(ts.map(pl)))} eval</span><span class="pl-s eval-note">eval</span>`
+                    : `<span class="pl ${plClass(v)}">${money(v)}</span><span class="pl-s ${plClass(v)}">${compact(v)}</span>`}` : ''}
             </div>`;
         }
         const wTrades = weekKeys.flatMap((k) => byDay[k] || []);
-        const wNet = sum(wTrades.map(pl));
+        const wNet = sum(wTrades.map(TN.realPL));
         html += `<div class="wk-cell"${wTrades.length ? ` data-peek="week" data-keys="${weekKeys.join(',')}"` : ''}>${wTrades.length
             ? `<span class="cnt">${wTrades.length} trade${wTrades.length === 1 ? '' : 's'}</span><span class="pl ${plClass(wNet)}">${money(wNet)}</span>` : ''}</div>`;
     }
@@ -107,8 +109,8 @@ TN.peek($('calendarContent'), (el) => {
         const ts = byDay[el.dataset.k] || [];
         const mistakes = ts.flatMap((t) => t.mistakeTag || []);
         return `<div class="h">${longDate(el.dataset.k)}</div>
-            ${ts.map((t) => `<div>${esc(t.symbol)} <span class="k">${esc(t.direction || '')}${t.model ? ' · ' + esc(t.model) : ''}${t.emotionBefore ? ' · ' + esc(t.emotionBefore) : ''}</span> ${m(pl(t))}</div>`).join('')}
-            <p><span class="k">Day total</span> ${m(sum(ts.map(pl)))}${mistakes.length ? ` · <span class="tl">${mistakes.length} mistake${mistakes.length === 1 ? '' : 's'}:</span> ${esc([...new Set(mistakes)].join(', '))}` : ''}</p>`;
+            ${ts.map((t) => `<div>${esc(t.symbol)} <span class="k">${esc(t.direction || '')}${t.model ? ' · ' + esc(t.model) : ''}${t.emotionBefore ? ' · ' + esc(t.emotionBefore) : ''}</span> ${m(pl(t))}${t.isEval ? ' <span class="eval-note">eval</span>' : ''}</div>`).join('')}
+            <p><span class="k">Day total</span> ${m(sum(ts.map(TN.realPL)))}${TN.evalNote(ts)}${mistakes.length ? ` · <span class="tl">${mistakes.length} mistake${mistakes.length === 1 ? '' : 's'}:</span> ${esc([...new Set(mistakes)].join(', '))}` : ''}</p>`;
     }
     const keys = el.dataset.keys.split(',').filter((k) => byDay[k]);
     const nets = keys.map((k) => sum(byDay[k].map(pl)));

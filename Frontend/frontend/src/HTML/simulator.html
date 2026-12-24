@@ -38,6 +38,21 @@
         #results { transition: opacity 0.2s; }
         #results.stale { opacity: 0.4; }
         .basis { color: var(--muted); font-size: 0.85rem; padding: 0 1.25rem 1.1rem; }
+        /* Sample runs chart: one line per challenge, drawn in one after another */
+        .runs-chart { position: relative; height: 260px; margin: 0.25rem 1.25rem 0.5rem; }
+        .runs-chart svg { display: block; width: 100%; height: 100%; overflow: visible; }
+        .runs-chart .ref { stroke: var(--line); stroke-width: 1; vector-effect: non-scaling-stroke; }
+        .runs-chart .ref.target, .runs-chart .ref.floor { stroke-dasharray: 4 4; }
+        .runs-chart .ref.target { stroke: var(--win); opacity: 0.6; } .runs-chart .ref.floor { stroke: var(--loss); opacity: 0.6; }
+        .run { fill: none; stroke-width: 1.4; stroke-linejoin: round; opacity: 0.5; pointer-events: stroke; stroke-dasharray: 1; stroke-dashoffset: 1; animation: draw 0.7s ease-out forwards; transition: opacity 0.12s, stroke-width 0.12s; }
+        .run:hover { opacity: 1; stroke-width: 3; }
+        .r-pass { stroke: var(--win); } .r-blown { stroke: var(--loss); } .r-out { stroke: var(--faint); }
+        @keyframes draw { to { stroke-dashoffset: 0; } }
+        .ref-label { position: absolute; right: 0; transform: translateY(-120%); font-family: var(--mono); font-size: 0.72rem; color: var(--muted); background: var(--surface); padding: 0 0.25rem; pointer-events: none; }
+        .runs-key { display: flex; flex-wrap: wrap; gap: 1.25rem; padding: 0 1.25rem 1.1rem; font-size: 0.82rem; color: var(--muted); }
+        .runs-key span::before { content: ''; display: inline-block; width: 0.9rem; height: 2px; margin-right: 0.4rem; vertical-align: middle; background: currentColor; }
+        .runs-key .k-pass::before { background: var(--win); } .runs-key .k-blown::before { background: var(--loss); } .runs-key .k-out::before { background: var(--faint); }
+        @media (prefers-reduced-motion: reduce) { .run { animation: none; stroke-dasharray: none; } }
         @media (max-width: 900px) { .sim-form { grid-template-columns: repeat(2, minmax(0, 1fr)); } }
         @media (max-width: 560px) {
             .sim-form { grid-template-columns: 1fr; }
@@ -60,7 +75,7 @@
                 <div>
                     <div class="crumb">Simulator</div>
                     <h1>Would you pass?</h1>
-                    <p class="sub">Your own trading days, replayed in a random order 2,000 times against a firm's rules.</p>
+                    <p class="sub">A Monte Carlo test: your own trading days, replayed in a random order 2,000 times against a firm's rules.</p>
                 </div>
             </header>
 

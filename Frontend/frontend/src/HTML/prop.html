@@ -80,9 +80,9 @@
                         <option value="cfd">CFD / forex · fixed drawdown</option>
                     </select></div>
                 <div><label class="f-label" for="stage">Stage</label>
-                    <select id="stage"><option value="evaluation">Evaluation</option><option value="funded">Funded</option></select></div>
+                    <select id="stage"><option value="evaluation" data-tag="t-yellow">Evaluation</option><option value="funded" data-tag="t-green">Funded</option></select></div>
                 <div><label class="f-label" for="status">Status</label>
-                    <select id="status"><option value="active">Active</option><option value="passed">Passed</option><option value="failed">Failed</option><option value="closed">Closed</option></select></div>
+                    <select id="status"><option value="active" data-tag="t-blue">Active</option><option value="passed" data-tag="t-green">Passed</option><option value="failed" data-tag="t-red">Failed</option><option value="closed" data-tag="t-gray">Closed</option></select></div>
                 <div><label class="f-label" for="startDate">Started</label><input type="date" id="startDate"></div>
                 <div id="feeField"><label class="f-label" for="firstFee">Evaluation fee <span class="muted">(optional)</span></label><input type="number" id="firstFee" min="0" step="any" placeholder="What you paid to start">
                     <p class="f-help">Saved as the first expense on the start date.</p></div>
@@ -99,7 +99,7 @@
                         <option value="activation">Activation</option>
                         <option value="data">Data / platform</option>
                         <option value="other">Other cost</option>
-                        <option value="payout">Payout</option>
+                        <option value="payout" data-tag="t-green">Payout</option>
                     </select>
                     <input type="number" id="entryAmount" min="0" step="any" placeholder="Amount" aria-label="Amount">
                     <input type="date" id="entryDate" aria-label="Date">

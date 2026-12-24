@@ -107,15 +107,15 @@ test('typed P&L is kept as typed and result follows it', async () => {
   assert.equal(t.result, 'win');
 });
 
-test('bad enum values are dropped on create and update', async () => {
+test('bad enum values are dropped on create and update (sessions are kept as typed)', async () => {
   const t = await newTrade('ana', { marketCondition: 'sideways', notes: { emotionBefore: 'CALM', emotionAfter: 'ecstatic', session: 'lunch' } });
   assert.equal(t.emotionBefore, 'calm');
   assert.equal(t.emotionAfter, null);
-  assert.equal(t.session, null);
+  assert.equal(t.session, 'lunch');                 // sessions are free text now
   assert.equal(t.marketCondition, undefined);
   const u = (await as('ana').put(`/api/trades/${t._id}`, { notes: { emotionBefore: 'nope', session: 'Morning' } })).body.trade;
   assert.equal(u.emotionBefore, null);
-  assert.equal(u.session, 'morning');
+  assert.equal(u.session, 'Morning');
 });
 
 test('a partial update leaves P&L, side and setup alone', async () => {
@@ -478,6 +478,7 @@ test('a trade can be linked to your own prop account only, and deleting the acco
   assert.equal((await a.del(`/api/prop/${acc._id}`)).status, 200);
   const after = (await a.get('/api/trades')).body.trades.find((t) => t._id === id);
   assert.equal(after.propAccount, null);
+  assert.equal(after.isEval, true);   // an evaluation account's trades stay eval money after it's deleted
 });
 
 test('without email (production, no Resend key): sign-up logs straight in with a recovery code that resets the password once', async () => {
@@ -516,4 +517,30 @@ test('without email (production, no Resend key): sign-up logs straight in with a
     process.env.NODE_ENV = env.NODE_ENV; if (env.NODE_ENV === undefined) delete process.env.NODE_ENV;
     if (env.RESEND_API_KEY !== undefined) process.env.RESEND_API_KEY = env.RESEND_API_KEY;
   }
+});
+
+test('trades on an evaluation account are marked isEval (kept when the account is funded later); sessions are your own words', async () => {
+  const a = as('ana');
+  const ev = (await a.post('/api/prop', { firm: 'Eval Co', size: 50000, stage: 'evaluation' })).body.account;
+  const fu = (await a.post('/api/prop', { firm: 'Funded Co', size: 50000, stage: 'funded' })).body.account;
+  const t = (await a.post('/api/trades', { symbol: 'NQ', profitLoss: 300, date: '2026-12-03', propAccount: ev._id, notes: { session: '  London open ' } })).body.trade;
+  assert.equal(t.isEval, true);
+  assert.equal(t.session, 'London open');
+  assert.equal((await a.put(`/api/prop/${ev._id}`, { stage: 'funded' })).status, 200);
+  const still = (await a.get('/api/trades')).body.trades.find((x) => x._id === t._id);
+  assert.equal(still.isEval, true);                                                    // eval money stays eval money
+  assert.equal((await a.put(`/api/trades/${t._id}`, { propAccount: ev._id, profitLoss: 310 })).body.trade.isEval, true);   // re-saving the same link keeps it
+  assert.equal((await a.put(`/api/trades/${t._id}`, { propAccount: fu._id })).body.trade.isEval, false);
+  assert.equal((await a.put(`/api/trades/${t._id}`, { propAccount: null })).body.trade.isEval, false);
+  // An eval with no prop account set up: the trade's own flag
+  assert.equal((await a.put(`/api/trades/${t._id}`, { propAccount: null, isEval: true })).body.trade.isEval, true);
+  assert.equal((await a.post('/api/trades', { symbol: 'ES', profitLoss: -50, date: '2026-12-04', isEval: true })).body.trade.isEval, true);
+  assert.equal((await a.post('/api/trades', { symbol: 'ES', profitLoss: -50, date: '2026-12-04', isEval: 'yes' })).body.trade.isEval, false);
+  assert.equal((await a.put(`/api/trades/${t._id}`, { notes: { session: 'x'.repeat(41) } })).body.trade.session, null);   // too long: cleared, not an error
+
+  const s = await a.post('/api/settings/items', { kind: 'session', name: 'London open' });
+  assert.equal(s.status, 200);
+  assert.deepEqual(s.body.settings.sessions, ['London open']);
+  assert.equal((await a.post('/api/settings/items', { kind: 'session', name: 'y'.repeat(41) })).status, 400);
+  assert.equal((await a.post('/api/settings/items', { kind: 'nope', name: 'x' })).status, 400);
 });

@@ -58,7 +58,8 @@ router.delete('/:id', async (req, res) => {
   try {
     const gone = await PropAccount.findOneAndDelete({ _id: req.params.id, user: req.user._id });
     if (!gone) return res.status(404).json({ message: 'Account not found' });
-    await Trade.updateMany({ user: req.user._id, propAccount: gone._id }, { propAccount: null });   // the trades stay, unlinked
+    // The trades stay, unlinked. Eval trades stay eval: deleting a failed eval mustn't turn its P&L into real money
+    await Trade.updateMany({ user: req.user._id, propAccount: gone._id }, { propAccount: null });
     res.json({ success: true });
   } catch (e) { fail(res, e, 'deleting account'); }
 });

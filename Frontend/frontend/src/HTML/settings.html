@@ -77,6 +77,11 @@
         .pb-empty { font-size: 0.85rem; color: var(--faint); padding: 0.7rem 0.25rem; border-bottom: 1px solid var(--line); }
         .pb-add { display: flex; gap: 0.5rem; margin-top: 0.6rem; }
         .app .pb-add input { max-width: 20rem; }
+        .pb-acc { flex-wrap: wrap; }
+        .app .pb-acc #accFirm { flex: 1 1 12rem; }
+        .app .pb-acc #accSize { flex: 0 1 8rem; max-width: 8rem; }
+        .pb-acc .sel { flex: 0 0 8rem; }
+        .pb-note { font-size: 0.75rem; color: var(--faint); margin-left: 0.4rem; }
 
         /* Danger zone */
         .danger-box { border: 1px solid var(--danger-line); border-radius: 8px; padding: 1.25rem 1.4rem; background: var(--danger-soft); }
@@ -145,6 +150,13 @@
                         <div class="pb"><h3>Setups <small id="pbN-setup"></small></h3>
                             <div class="pb-list" id="pb-setup" data-kind="setup"></div>
                             <form class="pb-add" data-kind="setup"><input type="text" maxlength="80" placeholder="Add a setup" aria-label="New setup"><button class="btn-secondary">Add</button></form></div>
+                        <div class="pb"><h3>Sessions <small id="pbN-session"></small></h3>
+                            <div class="pb-list" id="pb-session" data-kind="session"></div>
+                            <form class="pb-add" data-kind="session"><input type="text" maxlength="40" placeholder="e.g. London open" aria-label="New session"><button class="btn-secondary">Add</button></form></div>
+                        <div class="pb"><h3>Accounts <small id="pbN-account"></small></h3>
+                            <p>The prop accounts you can pick on a trade. Eval trades stay out of your real P&amp;L. Fees and payouts are logged in <a href="/prop">Prop firms</a>.</p>
+                            <div class="pb-list" id="pb-account"></div>
+                            <form class="pb-add pb-acc" id="accAdd"><input type="text" id="accFirm" maxlength="80" placeholder="Firm, e.g. Topstep" aria-label="Firm"><input type="number" id="accSize" min="0" step="any" placeholder="Size" aria-label="Account size"><select id="accStage" aria-label="Stage"><option value="evaluation" data-tag="t-yellow">Eval</option><option value="funded" data-tag="t-green">Funded</option></select><button class="btn-secondary">Add</button></form></div>
                         <div class="pb"><h3>Mistake tags <small id="pbN-mistake"></small></h3>
                             <div class="pb-list" id="pb-mistake" data-kind="mistake"></div>
                             <form class="pb-add" data-kind="mistake"><input type="text" maxlength="80" placeholder="Add a mistake tag" aria-label="New mistake tag"><button class="btn-secondary">Add</button></form></div>

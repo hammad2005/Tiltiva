@@ -3,18 +3,21 @@
  * Builds the form's pickers, saves via POST /api/trades (psychology fields go under
  * `notes`, which is where the API reads them), and fills the side panel with what the
  * user's own past trades say about the symbol, setup, emotion and mistakes being entered.
- * Needs: actions.js, shell.js, ui.js.
+ * Setup, session, mistakes and rules broken are TN.picker fields over the user's own lists:
+ * no built-in presets, and typing a new name adds it. Needs: actions.js, shell.js, ui.js.
  */
 
 
 const $ = (id) => document.getElementById(id);
 const { esc, money, plClass } = TN;
 
-const DEFAULT_MODELS = ['Momentum', 'Breakout', 'Reversal', 'Scalping', 'Swing Trading', 'Day Trading', 'ORB', 'London ORB'];
 const BEFORE = ['confident', 'calm', 'disciplined', 'neutral', 'excited', 'anxious', 'fearful', 'greedy', 'impulsive'];
 const AFTER = ['satisfied', 'proud', 'relieved', 'neutral', 'disappointed', 'frustrated', 'regretful', 'angry'];
 
-let customModels = [], customTags = [], mistakeTags = [], history = [];
+let history = [];
+const pick = {};   // the pickers, built once settings + history are in
+const mistakes = () => (pick.mistakes ? pick.mistakes.value() : []);
+const setup = () => (pick.model ? pick.model.value() : '');
 let side = 'long';
 
 /* ── Pickers ───────────────────────────────────────────────────────────── */
@@ -44,50 +47,25 @@ function setSide(value) {
     });
 }
 
-function updateModelDropdown() {
-    const sel = $('model'), current = sel.value;
-    sel.innerHTML = '<option value="">Choose a setup</option>'
-        + DEFAULT_MODELS.map((m) => `<option>${esc(m)}</option>`).join('')
-        + (customModels.length ? '<option disabled>── Yours ──</option>' + customModels.map((m) => `<option>${esc(m)}</option>`).join('') : '');
-    sel.value = current;
+// Your names first, then ones from past trades, most used first
+function used(field) {
+    const count = {};
+    history.forEach((t) => [].concat(t[field] || []).forEach((v) => { count[v] = (count[v] || 0) + 1; }));
+    return Object.keys(count).sort((a, b) => count[b] - count[a]);
 }
-
-async function addCustomModel() {
-    const name = $('newModel').value.trim();
-    if (!name) { $('newModel').focus(); return; }
-    if (!customModels.includes(name) && !DEFAULT_MODELS.includes(name)) customModels.push(name);
-    updateModelDropdown();
-    $('model').value = name;
-    $('newModel').value = '';
-    updateContext();
-    try {
-        await TN.api('/api/settings/models', { method: 'POST', body: JSON.stringify({ model: name }) });
-        TN.toast(`Saved “${name}” to your setups`);
-    } catch (e) { TN.toast(`Couldn't save the setup: ${e.message}`); }   // still usable for this trade
+const uses = (field) => (v) => history.filter((t) => [].concat(t[field] || []).includes(v)).length;
+// A rename / delete from a picker's ⋯ changes past trades too: reload them for the side panel
+const refresh = () => TN.api('/api/trades').then((d) => { history = d.trades || []; updateContext(); }).catch(() => {});
+function buildPickers(settings) {
+    pick.model = TN.picker($('model'), { kind: 'setup', label: 'Setup', placeholder: 'Type a setup, e.g. ORB breakout', count: uses('model'), onEdit: refresh,
+        options: [...(settings.customModels || []), ...used('model')], onChange: () => { $('model').classList.remove('invalid'); updateContext(); } });
+    pick.session = TN.picker($('session'), { kind: 'session', label: 'Session', placeholder: 'e.g. London open', count: uses('session'), onEdit: refresh,
+        options: [...(settings.sessions || []), ...used('session')] });
+    pick.mistakes = TN.picker($('mistakes'), { kind: 'mistake', label: 'Mistakes', multiple: true, color: 't-red', count: uses('mistakeTag'), onEdit: refresh,
+        options: [...used('mistakeTag'), ...(settings.customMistakeTags || [])], onChange: updateContext });
+    pick.rules = TN.picker($('rules'), { kind: 'rule', label: 'Rules broken', multiple: true, color: 't-yellow', placeholder: 'None broken', count: uses('brokenRules'), onEdit: refresh,
+        options: [...(settings.rules || []), ...used('brokenRules')] });
 }
-
-function renderTags() {
-    $('mistakeTagsList').innerHTML = mistakeTags.map((t) =>
-        `<span class="tag t-red chip">${esc(t)}<button type="button" data-click="removeTag" data-arg="${attr(t)}" aria-label="Remove ${attr(t)}">×</button></span>`).join('');
-    // Suggestions: your custom tags plus the mistakes you tag most often
-    const counts = {};
-    history.forEach((t) => (t.mistakeTag || []).forEach((m) => { counts[m] = (counts[m] || 0) + 1; }));
-    const pool = [...new Set([...customTags, ...Object.keys(counts).sort((a, b) => counts[b] - counts[a])])]
-        .filter((m) => !mistakeTags.includes(m)).slice(0, 6);
-    $('tagSuggest').innerHTML = pool.length
-        ? 'Past:' + pool.map((m) => `<button type="button" data-click="addTag" data-arg="${attr(m)}">${esc(m)}</button>`).join('')
-        : '';
-    updateContext();
-}
-function addTag(t) { if (t && !mistakeTags.includes(t)) { mistakeTags.push(t); renderTags(); } }
-function removeTag(t) { mistakeTags = mistakeTags.filter((x) => x !== t); renderTags(); }
-
-$('mistakeTagInput').addEventListener('keydown', (e) => {
-    if (e.key !== 'Enter') return;
-    e.preventDefault();   // Enter adds a tag instead of submitting
-    addTag(e.target.value.trim());
-    e.target.value = '';
-});
 
 /* ── Live hints ────────────────────────────────────────────────────────── */
 
@@ -97,12 +75,17 @@ function weekday(value) {
     return new Date(y, m - 1, d).toLocaleDateString('en-US', { weekday: 'long' });
 }
 
-$('date').addEventListener('input', () => {
-    const day = weekday($('date').value);
-    $('dayHint').textContent = day;
+const today = new Date(Date.now() - new Date().getTimezoneOffset() * 60000).toISOString().slice(0, 10);
+function dayHint() {
+    const v = $('date').value;
+    $('dayHint').textContent = v === today ? `Today · ${weekday(v)}` : weekday(v);
     $('date').classList.remove('invalid');
-});
-$('confidenceLevel').addEventListener('input', (e) => { $('confidenceValue').textContent = `${e.target.value} / 10`; });
+}
+$('date').value = today;
+$('date').addEventListener('input', dayHint);
+dayHint();
+$('confidenceLevel').addEventListener('input', (e) => { $('confidenceValue').textContent = `${e.target.value} / 10`; TN.rangeFill(e.target); });
+TN.rangeFill($('confidenceLevel'));
 $('calculatedPL').addEventListener('input', () => {
     $('calculatedPL').classList.remove('win', 'loss', 'invalid');
     const c = plClass($('calculatedPL').value);
@@ -110,7 +93,6 @@ $('calculatedPL').addEventListener('input', () => {
     updateContext();
 });
 $('symbol').addEventListener('input', () => { $('symbol').classList.remove('invalid'); updateContext(); });
-$('model').addEventListener('change', () => { $('model').classList.remove('invalid'); updateContext(); });
 document.querySelectorAll('.picks').forEach((box) => box.addEventListener('change', () => updateContext()));
 
 /* ── Side panel: your history for what's on the form ───────────────────── */
@@ -156,7 +138,7 @@ function updateContext() {
         setRow('ctxSymbol', s.n ? `<b>${esc(sym)}</b> · ${line(s)}` : `First <b>${esc(sym)}</b> trade in your journal.`, true);
     }
 
-    const model = $('model').value;
+    const model = setup();
     if (!model) setRow('ctxSetup', '<span class="dim">Choose a setup.</span>');
     else {
         const s = stats(history.filter((t) => t.model === model));
@@ -167,14 +149,15 @@ function updateContext() {
     $('ctxEmotionK').textContent = hoverEmotion && hoverEmotion !== picked('emotionBefore') ? 'If you felt…' : 'Emotion before';
     setRow('ctxEmotion', emotionHtml(e), !!e);
 
-    setRow('ctxMistakes', mistakeTags.length
-        ? mistakeTags.map((m) => {
+    const tags = mistakes();
+    setRow('ctxMistakes', tags.length
+        ? tags.map((m) => {
             const s = stats(history.filter((t) => (t.mistakeTag || []).includes(m)));
             return `<div style="margin-top:0.2rem;"><span class="tag t-red">${esc(m)}</span> ${s.n
                 ? `<span class="dim">before: <span class="num">${s.n}×</span>, <span class="num ${plClass(s.net)}">${money(s.net)}</span></span>`
                 : '<span class="dim">first time</span>'}</div>`;
         }).join('')
-        : '<span class="dim">None tagged.</span>', mistakeTags.length > 0);
+        : '<span class="dim">None tagged.</span>', tags.length > 0);
 }
 
 // Hovering an emotion pill previews what your history says about trading in that state
@@ -202,9 +185,13 @@ $('tradeForm').addEventListener('submit', async (e) => {
     $('alertError').hidden = true;
 
     const required = [['symbol', 'symbol'], ['date', 'date'], ['model', 'setup'], ['calculatedPL', 'P&L']];
-    const missing = required.filter(([id]) => !$(id).value.trim());
+    const missing = required.filter(([id]) => !(id === 'model' ? setup() : $(id).value.trim()));
     required.forEach(([id]) => $(id).classList.toggle('invalid', missing.some(([m]) => m === id)));
-    if (missing.length) { showError(`Still needed: ${missing.map(([, n]) => n).join(', ')}.`); $(missing[0][0]).focus(); return; }
+    if (missing.length) {
+        showError(`Still needed: ${missing.map(([, n]) => n).join(', ')}.`);
+        (missing[0][0] === 'model' ? pick.model?.input : $(missing[0][0]))?.focus();
+        return;
+    }
 
     const btn = $('submitBtn');
     btn.disabled = true; btn.textContent = 'Saving…';
@@ -216,22 +203,22 @@ $('tradeForm').addEventListener('submit', async (e) => {
         shares:     parseInt($('shares').value) || null,
         profitLoss: pl,
         status:     pl > 0 ? 'win' : pl < 0 ? 'loss' : 'breakeven',
-        strategy:   $('model').value,
+        strategy:   setup(),
         entryPrice: $('entryPrice').value || null,
         exitPrice:  $('exitPrice').value || null,
         stopLoss:   $('stopLoss').value || null,
         takeProfit: $('takeProfit').value || null,
         marketCondition: $('marketCondition').value || null,
-        propAccount: $('propAccount').value || null,
+        ...TN.accountBody($('propAccount').value),
         notes: {
             tradingDay:      weekday($('date').value) || null,
-            session:         $('session').value || null,
+            session:         pick.session ? pick.session.value() || null : null,
             riskRewardRatio: $('riskReward').value.trim() || planNow().rr || null,
             confidenceLevel: parseInt($('confidenceLevel').value),
             emotionBefore:   picked('emotionBefore') || null,
             emotionAfter:    picked('emotionAfter') || null,
-            mistakeTags,
-            brokenRules:     TN.brokenRules($('rulesList')),
+            mistakeTags:     mistakes(),
+            brokenRules:     pick.rules ? pick.rules.value() : [],
             whatWentRight:   $('whatWentRight').value || null,
             whatWentWrong:   $('whatWentWrong').value || null,
         },
@@ -253,13 +240,10 @@ function goToTrades() { window.location.href = '/trades'; }
 
 const charts = Charts.mount($('shots'));   // held until the trade is saved
 
-updateModelDropdown();
 TN.propAccounts($('propAccount'));
-TN.api('/api/settings').then(({ settings }) => {
-    customModels = (settings && settings.customModels) || [];
-    customTags = (settings && settings.customMistakeTags) || [];
-    updateModelDropdown();
-    renderTags();
-    TN.renderRules($('rulesList'), $('rulesHint'), (settings && settings.rules) || [], []);
-}).catch(() => {});
-TN.api('/api/trades').then((d) => { history = d.trades || []; renderTags(); }).catch(() => {});
+// Eval accounts: say up front that this P&L stays out of real money totals
+$('propAccount').addEventListener('change', () => { $('evalHint').textContent = TN.isEvalPick($('propAccount')) ? 'kept apart from your real P&L' : ''; });
+Promise.all([
+    TN.api('/api/settings').then((d) => d.settings || {}).catch(() => ({})),
+    TN.api('/api/trades').then((d) => d.trades || []).catch(() => []),
+]).then(([settings, trades]) => { history = trades; buildPickers(settings); updateContext(); });

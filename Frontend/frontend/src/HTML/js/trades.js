@@ -29,7 +29,7 @@ async function loadTrades() {
     byId = new Map(allTrades.map((t) => [t._id, t]));
     running = new Map();
     let total = 0;
-    [...allTrades].reverse().forEach((t) => { total += Number(t.profitLoss) || 0; running.set(t._id, total); });
+    [...allTrades].reverse().forEach((t) => { total += TN.realPL(t); running.set(t._id, total); });   // real money only
 
     const won = allTrades.filter((t) => t.result === 'win').length;
     $('summary').innerHTML = allTrades.length
@@ -86,10 +86,10 @@ function render() {
     const isFiltered = rows.length !== allTrades.length || $('symbolFilter').value || $('dateFilter').value || filters.type || filters.status;
     $('view').classList.toggle('filtered', !!isFiltered);
 
-    const net = rows.reduce((s, t) => s + (Number(t.profitLoss) || 0), 0);
+    const net = rows.reduce((s, t) => s + TN.realPL(t), 0);
     const won = rows.filter((t) => t.result === 'win').length;
     $('shown').innerHTML = allTrades.length
-        ? `<b>${rows.length}</b>${isFiltered ? ` of ${allTrades.length}` : ''} shown · <b class="${plClass(net)}">${money(net)}</b>${rows.length ? ` · <b>${Math.round((won / rows.length) * 100)}%</b> won` : ''}`
+        ? `<b>${rows.length}</b>${isFiltered ? ` of ${allTrades.length}` : ''} shown · <b class="${plClass(net)}">${money(net)}</b>${TN.evalNote(rows)}${rows.length ? ` · <b>${Math.round((won / rows.length) * 100)}%</b> won` : ''}`
         : '';
 
     const box = $('tradesTableContainer');
@@ -121,7 +121,7 @@ function row(t) {
         <td>${TN.sideTag(t.direction)}</td>
         <td>${t.model ? TN.tag(t.model) : '<span class="muted">—</span>'}</td>
         <td class="num muted">${t.shares ?? '—'}</td>
-        <td class="num ${plClass(pl)}" data-peek="pl" data-id="${id}">${money(pl)}</td>
+        <td class="num ${plClass(pl)}" data-peek="pl" data-id="${id}">${t.isEval ? '<span class="eval-tag" title="Eval account: practice money, not counted in P&amp;L totals">eval</span>' : ''}${money(pl)}</td>
         <td>${TN.emotionTag(t.emotionBefore)}</td>
         <td>${hasNotes(t)
             ? `<button class="note-dot${mistakes ? ' has-mistake' : ''}" data-peek="notes" data-id="${id}" aria-label="Notes for ${attr(t.symbol)}">${NOTE_ICON}${mistakes ? mistakes : ''}</button>`

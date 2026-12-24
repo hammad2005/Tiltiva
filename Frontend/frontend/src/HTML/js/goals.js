@@ -196,7 +196,7 @@ function fromJournal(g) {
     since.setHours(0, 0, 0, 0);
     const ts = trades.filter((t) => new Date(t.date) >= since);
     const fromTxt = TN.date(since, { month: 'short', day: 'numeric' });
-    if (g.type === 'profit') return { value: +ts.reduce((s, t) => s + pl(t), 0).toFixed(2), why: `net P&L of ${ts.length} trades since ${fromTxt}` };
+    if (g.type === 'profit') return { value: +ts.reduce((s, t) => s + TN.realPL(t), 0).toFixed(2), why: `net P&L of ${ts.length} trades since ${fromTxt}${ts.some((t) => t.isEval) ? ', not counting evals' : ''}` };
     if (g.type === 'winRate') {
         if (!ts.length) return null;
         const w = ts.filter((t) => t.result === 'win').length;
@@ -204,7 +204,7 @@ function fromJournal(g) {
     }
     if (g.type === 'consistency') {
         const days = {};
-        ts.forEach((t) => { const k = String(t.date).slice(0, 10); days[k] = (days[k] || 0) + pl(t); });
+        ts.forEach((t) => { if (t.isEval) return; const k = String(t.date).slice(0, 10); days[k] = (days[k] || 0) + pl(t); });
         const green = Object.values(days).filter((v) => v > 0).length;
         return { value: green, why: `green days out of ${Object.keys(days).length} traded since ${fromTxt}` };
     }

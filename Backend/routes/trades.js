@@ -33,7 +33,8 @@ const mongoose  = require('mongoose');
 const PropAccount = require('../models/PropAccount');
 
 // A trade may name one of the user's own prop accounts, never someone else's
-const ownsProp = async (id, user) => mongoose.isValidObjectId(id) && !!(await PropAccount.exists({ _id: id, user }));
+// The user's own prop account (its stage decides isEval), or null
+const ownProp = async (id, user) => (mongoose.isValidObjectId(id) ? PropAccount.findOne({ _id: id, user }).select('stage').lean() : null);
 const PROP_NOT_FOUND = { message: 'That prop account wasn\'t found. Pick another or leave it blank.' };
 
 const MAX_TRADES = 10000;   // per user
@@ -191,7 +192,6 @@ router.get('/', async (req, res) => {
 // prevents invalid values from ever reaching the database even if the client
 // sends something unexpected (e.g. from a CSV import).
 
-const VALID_SESSIONS   = ['pre-market','morning','midday','afternoon','power-hour','after-hours'];
 const VALID_EMOTION_B  = ['confident','anxious','excited','fearful','calm','greedy','disciplined','impulsive','neutral'];
 const VALID_EMOTION_A  = ['satisfied','disappointed','regretful','proud','frustrated','relieved','angry','neutral'];
 const VALID_RESULTS    = ['win','loss','breakeven'];
@@ -206,6 +206,12 @@ const VALID_CONDITIONS = ['trending','ranging','volatile','calm'];
  * @param  {string[]} allowed — The list of permitted values.
  * @returns {string|null}     — The sanitized value, or null if it wasn't in the list.
  */
+// A session name in the user's words: trimmed, 1–40 characters, else null
+function sessionName(v) {
+  const s = typeof v === 'string' ? v.trim() : '';
+  return s && s.length <= 40 ? s : null;
+}
+
 function sanitizeEnum(value, allowed) {
   if (!value) return null;
   const v = value.toString().toLowerCase().trim();
@@ -344,7 +350,7 @@ router.post('/', async (req, res) => {
       result:          resolvedResult,
       // Psychology and review fields come in the nested `notes` object
       tradingDay:      notes.tradingDay                                 || null,
-      session:         sanitizeEnum(notes.session, VALID_SESSIONS),
+      session:         sessionName(notes.session),
       riskRewardRatio: notes.riskRewardRatio                            || null,
       confidenceLevel: notes.confidenceLevel                            || null,
       emotionBefore:   sanitizeEnum(notes.emotionBefore, VALID_EMOTION_B),
@@ -355,7 +361,11 @@ router.post('/', async (req, res) => {
       whatWentWrongI:  notes.whatWentWrong  || null,
       propAccount:     req.body.propAccount || null,
     };
-    if (tradeData.propAccount && !(await ownsProp(tradeData.propAccount, req.user._id))) return res.status(400).json(PROP_NOT_FOUND);
+    if (tradeData.propAccount) {
+      const acc = await ownProp(tradeData.propAccount, req.user._id);
+      if (!acc) return res.status(400).json(PROP_NOT_FOUND);
+      tradeData.isEval = acc.stage === 'evaluation';
+    } else tradeData.isEval = req.body.isEval === true;   // an eval with no prop account set up
 
     // Cap per account, so one user can't fill the database
     if (await Trade.countDocuments({ user: req.user._id }) >= MAX_TRADES) {
@@ -421,7 +431,7 @@ router.put('/:id', async (req, res) => {
       ...(pl !== null && { profitLoss: pl, result: pl > 0 ? 'win' : pl < 0 ? 'loss' : 'breakeven' }),
       ...(explicitResult && { result: explicitResult }),
       ...(notes.tradingDay      !== undefined && { tradingDay:     notes.tradingDay      || null }),
-      ...(notes.session         !== undefined && { session:        sanitizeEnum(notes.session, VALID_SESSIONS) }),
+      ...(notes.session         !== undefined && { session:        sessionName(notes.session) }),
       ...(notes.riskRewardRatio !== undefined && { riskRewardRatio:notes.riskRewardRatio || null }),
       ...(notes.confidenceLevel !== undefined && { confidenceLevel:notes.confidenceLevel || null }),
       ...(notes.emotionBefore   !== undefined && { emotionBefore:  sanitizeEnum(notes.emotionBefore, VALID_EMOTION_B) }),
@@ -432,7 +442,16 @@ router.put('/:id', async (req, res) => {
       ...(notes.whatWentWrong   !== undefined && { whatWentWrongI: notes.whatWentWrong  || null }),
       ...(req.body.propAccount  !== undefined && { propAccount:    req.body.propAccount || null }),
     };
-    if (update.propAccount && !(await ownsProp(update.propAccount, req.user._id))) return res.status(400).json(PROP_NOT_FOUND);
+    if (req.body.propAccount !== undefined) {
+      const acc = update.propAccount ? await ownProp(update.propAccount, req.user._id) : null;
+      if (update.propAccount && !acc) return res.status(400).json(PROP_NOT_FOUND);
+      if (!acc) update.isEval = req.body.isEval === true;   // no account: the trade's own eval flag
+      else {
+        // Only a new link takes the account's stage: a trade logged during an eval stays eval money after funding
+        const old = await Trade.findOne({ _id: req.params.id, user: req.user._id }).select('propAccount').lean();
+        if (!old || String(old.propAccount) !== String(acc._id)) update.isEval = acc.stage === 'evaluation';
+      }
+    }
 
     // The user filter ensures ownership — a user can only update their own trades
     const trade = await Trade.findOneAndUpdate(

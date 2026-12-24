@@ -73,7 +73,7 @@ function render() {
 
     const ts = inWeek(ws).sort((a, b) => dayKey(a).localeCompare(dayKey(b)));
     const prev = inWeek(ws - 7 * DAY);
-    const net = sum(ts.map(pl)), prevNet = sum(prev.map(pl));
+    const net = sum(ts.map(TN.realPL)), prevNet = sum(prev.map(TN.realPL));   // money is real money; eval shown apart
 
     if (!ts.length) {
         $('summary').textContent = 'No trades this week.';
@@ -84,7 +84,7 @@ function render() {
         return;
     }
 
-    $('summary').innerHTML = `${ts.length} trade${ts.length === 1 ? '' : 's'} · <span class="${plClass(net)}">${money(net)}</span> · ${winRate(ts).toFixed(0)}% won`;
+    $('summary').innerHTML = `${ts.length} trade${ts.length === 1 ? '' : 's'} · <span class="${plClass(net)}">${money(net)}</span>${TN.evalNote(ts)} · ${winRate(ts).toFixed(0)}% won`;
 
     // Stats
     const avg = net / ts.length, allAvg = sum(trades.map(pl)) / trades.length;

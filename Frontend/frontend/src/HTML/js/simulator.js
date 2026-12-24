@@ -6,7 +6,7 @@
  */
 const $ = (id) => document.getElementById(id);
 const { esc, money } = TN;
-const RUNS = 2000, MIN_TRADES = 30, MIN_DAYS = 10, NO_LIMIT_DAYS = 250;
+const RUNS = 2000, MIN_TRADES = 30, MIN_DAYS = 10, NO_LIMIT_DAYS = 250, SHOW = 60;   // SHOW: runs drawn on the chart
 // Typical rules as a share of the account: futures evals ~6% target / ~4% trailing; CFD phase 1 ~8% / 10% fixed / 5% daily
 const PRESETS = { eod: [0.06, 0.04, 0], fixed: [0.08, 0.10, 0.05] };
 
@@ -68,7 +68,7 @@ function run() {
 
   const picks = TNSim.draws(p.days.length, RUNS, rules.maxDays);
   const levels = [...new Set([0.25, 0.5, 0.75, 1, 1.5, 2].map((x) => Math.round((rules.size * x) / 100)).concat(Math.round(p.avgLoss), risk))].sort((a, b) => a - b);
-  const sweep = levels.map((r) => ({ risk: r, ...TNSim.simulate(p.days, rules, r, picks, RUNS) }));
+  const sweep = levels.map((r) => ({ risk: r, ...TNSim.simulate(p.days, rules, r, picks, RUNS, r === risk ? SHOW : 0) }));
   const main = sweep.find((s) => s.risk === risk);
   // 2,000 runs wobble by a point or two, so don't chase a bigger risk for a pass rate within that: take the smallest close to the top
   const top = Math.max(...sweep.map((s) => s.pass));
@@ -76,6 +76,39 @@ function run() {
   render(rules, p, set, risk, main, sweep, best);
   $('results').classList.remove('stale');
   $('staleNote').hidden = true;
+}
+
+// The first SHOW runs (a random sample: every run's days are random) as balance lines, trade by trade
+function runsChart(rules, paths) {
+  const W = 1000, H = 260;
+  const n = Math.max(...paths.map((r) => r.pts.length)) - 1 || 1;
+  const floor = rules.size - rules.maxDD, goal = rules.size + rules.target;
+  let lo = floor, hi = goal;
+  paths.forEach((r) => r.pts.forEach((v) => { if (v < lo) lo = v; if (v > hi) hi = v; }));
+  const pad = (hi - lo) * 0.06;
+  const y = (v) => (H - ((v - lo + pad) / (hi - lo + 2 * pad)) * H).toFixed(1);
+  const x = (i) => ((i / n) * W).toFixed(1);
+  const top = (v) => `${(y(v) / H) * 100}%`;
+  const said = { pass: 'Passed', blown: 'Blown', out: 'Ran out of days' };
+  const lines = ['out', 'blown', 'pass'].flatMap((k) => paths.filter((r) => r.end === k)).map((r, i) =>
+    `<polyline class="run r-${r.end}" pathLength="1" style="animation-delay:${i * 15}ms" points="${r.pts.map((v, j) => `${x(j)},${y(v)}`).join(' ')}"><title>${said[r.end]} after ${r.days} day${r.days === 1 ? '' : 's'}</title></polyline>`).join('');
+  const count = (k) => paths.filter((r) => r.end === k).length;
+  return `
+    <section class="card" style="margin-bottom:1.5rem" aria-labelledby="h-paths">
+      <div class="card-head"><h2 class="card-title" id="h-paths">${paths.length} of the runs</h2><span class="card-note">each line is one challenge, trade by trade · hover a line</span></div>
+      <div class="runs-chart">
+        <svg viewBox="0 0 ${W} ${H}" preserveAspectRatio="none" role="img" aria-label="${count('pass')} of ${paths.length} sample runs passed, ${count('blown')} blew the account, ${count('out')} ran out of days">
+          <line class="ref" x1="0" x2="${W}" y1="${y(rules.size)}" y2="${y(rules.size)}"/>
+          <line class="ref target" x1="0" x2="${W}" y1="${y(goal)}" y2="${y(goal)}"/>
+          <line class="ref floor" x1="0" x2="${W}" y1="${y(floor)}" y2="${y(floor)}"/>
+          ${lines}
+        </svg>
+        <span class="ref-label" style="top:${top(goal)}">target ${whole(goal)}</span>
+        <span class="ref-label" style="top:${top(rules.size)}">start ${whole(rules.size)}</span>
+        <span class="ref-label" style="top:${top(floor)}">${rules.type === 'eod' ? 'starting floor' : 'floor'} ${whole(floor)}</span>
+      </div>
+      <div class="runs-key"><span class="k-pass">${count('pass')} passed</span><span class="k-blown">${count('blown')} blown</span><span class="k-out">${count('out')} ran out of days</span>${rules.type === 'eod' ? '<em class="muted" style="margin-left:auto;font-style:normal">the floor trails each run’s best day</em>' : ''}</div>
+    </section>`;
 }
 
 function render(rules, p, set, risk, main, sweep, best) {
@@ -93,6 +126,7 @@ function render(rules, p, set, risk, main, sweep, best) {
       <div class="stat"><div class="stat-label">Risk per trade</div><div class="stat-value">${whole(risk)}</div><div class="stat-sub">${share(risk, rules.size)} of the account</div></div>
     </div>
     ${advice}
+    ${runsChart(rules, main.paths)}
     <section class="card" aria-labelledby="h-runs">
       <div class="card-head"><h2 class="card-title" id="h-runs">How the runs ended</h2><span class="card-note">${whole(rules.size)} · target +${whole(rules.target)} · drawdown ${whole(rules.maxDD)}</span></div>
       <div class="outcome" role="img" aria-label="${pct(main.pass)} passed, ${pct(main.blown)} blown, ${pct(main.out)} ran out of days">${bar(main)}</div>
