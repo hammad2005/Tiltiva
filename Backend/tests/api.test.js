@@ -544,3 +544,10 @@ test('trades on an evaluation account are marked isEval (kept when the account i
   assert.equal((await a.post('/api/settings/items', { kind: 'session', name: 'y'.repeat(41) })).status, 400);
   assert.equal((await a.post('/api/settings/items', { kind: 'nope', name: 'x' })).status, 400);
 });
+
+test('the site\'s own pages may call the API whatever ALLOWED_ORIGINS says; other sites may not', async () => {
+  const login = (origin) => fetch(base + '/api/auth/login', { method: 'POST', headers: { 'Content-Type': 'application/json', Origin: origin, 'X-Forwarded-For': randomIp(), 'X-Forwarded-Proto': 'https' }, body: JSON.stringify({ email: 'nobody@example.com', password: 'x' }) });
+  assert.equal((await login(base)).status, 401);                               // reached the route: wrong password, not blocked
+  assert.equal((await login('https://evil.example')).status, 500);             // blocked before the route
+  assert.equal((await login('http://localhost:5000/')).status, 401);           // a listed origin with a trailing slash still matches
+});

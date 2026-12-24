@@ -225,12 +225,15 @@ function buildProp(userId) {
 (async () => {
   await mongoose.connect(URI);
   try {
+    // A connection string with no database name lands in "test": refuse rather than seed the wrong place
+    if (!local && mongoose.connection.name === 'test') throw new Error('The connection string has no database name. Add /tiltiva before the ? in it.');
+    console.log(`Database: ${mongoose.connection.name}${local ? ' (local)' : ' (remote)'}`);
     const old = await User.findOne({ email: EMAIL });
     if (old) {
       await Promise.all([Trade.deleteMany({ user: old._id }), Goal.deleteMany({ user: old._id }), UserSettings.deleteMany({ user: old._id }), Screenshot.deleteMany({ user: old._id }), PropAccount.deleteMany({ user: old._id })]);
       await User.deleteOne({ _id: old._id });
     }
-    const user = await User.create({ name: 'Demo Trader', email: EMAIL, password: PASSWORD, isDemo: true, tradingExperience: 'intermediate', bio: 'Index futures and FX, mostly the New York open.' });
+    const user = await User.create({ name: 'Demo Trader', email: EMAIL, password: PASSWORD, isDemo: true, emailVerified: true, tradingExperience: 'intermediate', bio: 'Index futures and FX, mostly the New York open.' });
 
     const trades = buildTrades(user._id);
     await Trade.insertMany(trades);
@@ -249,7 +252,7 @@ function buildProp(userId) {
     const total = round(trades.reduce((s, t) => s + t.profitLoss, 0), 2);
     const won = trades.filter((t) => t.result === 'win').length;
     console.log(`Demo account ready: ${trades.length} trades, ${Math.round((won / trades.length) * 100)}% won, net ${total >= 0 ? '+' : ''}$${total.toFixed(2)}, 5 goals, 5 prop accounts.`);
-    console.log(`Log in at http://localhost:${process.env.PORT || 5000}/login with ${EMAIL} / ${PASSWORD}`);
+    console.log(`Log in with ${EMAIL} / ${PASSWORD}${local ? ` at http://localhost:${process.env.PORT || 5000}/login` : ' on the live site'}`);
   } finally {
     await mongoose.disconnect();
   }

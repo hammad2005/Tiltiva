@@ -73,20 +73,23 @@ app.use(helmet({ crossOriginResourcePolicy: { policy: "cross-origin" } }));
 // ── CORS configuration ─────────────────────────────────────────────────────────
 // ALLOWED_ORIGINS is a comma-separated list in .env, e.g. "http://localhost:5000,https://myapp.com".
 // Requests with no Origin header (same-origin, curl, health checks) are always permitted.
-const allowedOrigins = process.env.ALLOWED_ORIGINS
-  ? process.env.ALLOWED_ORIGINS.split(",")
-  : ["http://localhost:5000"];
+// Entries are trimmed and lose any trailing "/", so "https://a.com/, https://b.com" still matches.
+const cleanOrigin = (o) => String(o).trim().replace(/\/+$/, "").toLowerCase();
+const allowedOrigins = new Set((process.env.ALLOWED_ORIGINS || "http://localhost:5000").split(",").concat(process.env.APP_URL || "").map(cleanOrigin).filter(Boolean));
 
-app.use(cors({
+app.use(cors((req, done) => done(null, {
   // Called for every request — approve origins in the whitelist, block everything else.
   origin: (origin, callback) => {
-    // Allow requests with no origin (same-origin, curl, Render health checks)
-    if (!origin || allowedOrigins.includes(origin)) return callback(null, true);
+    // No origin (curl, Render health checks), or the site's own pages: always allowed. CORS is about
+    // other sites, and a typo in ALLOWED_ORIGINS must never lock our own login page out.
+    let own = false;
+    try { own = !!origin && new URL(origin).host === req.get("host"); } catch { /* not a URL: not ours */ }
+    if (!origin || own || allowedOrigins.has(cleanOrigin(origin))) return callback(null, true);
     callback(new Error("Not allowed by CORS"));
   },
   // Required so that the browser sends cookies / Authorization headers cross-origin
   credentials: true
-}));
+})));
 
 // Parse incoming JSON request bodies so route handlers can access req.body.
 // Chart uploads arrive as base64 JSON, so only that path gets a bigger limit
@@ -119,7 +122,7 @@ app.use("/api/prop",     propRoutes);     // Prop firm accounts, expenses and pa
 // The frontend is plain HTML/CSS/JS — no React build step.  Express serves the
 // HTML files directly from this folder.  CSS, images, and any other static
 // assets in this directory are also served automatically via express.static.
-const htmlDir = path.join(__dirname, "..", "Frontend", "frontend", "src", "HTML");
+const htmlDir = path.join(__dirname, "..", "Frontend");
 // The landing page, read once in production and on every request while developing
 let homeCache = null;
 const homeHtml = () => (process.env.NODE_ENV === "production" && homeCache) || (homeCache = fs.readFileSync(path.join(htmlDir, "home.html"), "utf8"));

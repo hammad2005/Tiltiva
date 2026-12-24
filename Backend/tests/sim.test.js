@@ -1,7 +1,7 @@
 // The /simulator engine: drawdown rules and outcomes on hand-made days
 const test = require('node:test');
 const assert = require('node:assert/strict');
-const mod = require('../../Frontend/frontend/src/HTML/js/sim-engine.js');   // that folder is an ES-module package, so the file sets globalThis.TNSim instead
+const mod = require('../../Frontend/js/sim-engine.js');   // module.exports under Node; window.TNSim in the browser
 const { prepare, draws, simulate } = mod.prepare ? mod : globalThis.TNSim;
 
 const rules = { size: 50000, target: 3000, maxDD: 2000, type: 'fixed', dailyLimit: 0, maxDays: 30 };
