@@ -1,12 +1,12 @@
 /**
  * server.js — Express application entry point
  *
- * This file boots the entire Trade Notion backend:
+ * This file boots the entire Tiltiva backend:
  *   1. Loads environment variables from .env
  *   2. Creates the Express app and applies middleware (CORS, JSON parsing)
  *   3. Mounts all API route groups under /api/...
  *   4. Registers HTML page routes so each URL returns the correct .html file
- *   5. Connects to MongoDB Atlas
+ *   5. Connects to MongoDB (local Docker in dev, Atlas in production)
  *   6. Starts listening on the configured PORT
  *
  * Run with:  npm start   (uses node)
@@ -26,6 +26,8 @@ const cors           = require("cors");
 const path           = require("path");
 const helmet         = require("helmet");
 const mongoSanitize  = require("express-mongo-sanitize");
+const compression    = require("compression");
+const fs             = require("fs");
 
 // ── Route modules ──────────────────────────────────────────────────────────────
 // Each module exports an Express Router that handles a specific resource group.
@@ -118,10 +120,25 @@ app.use("/api/prop",     propRoutes);     // Prop firm accounts, expenses and pa
 // HTML files directly from this folder.  CSS, images, and any other static
 // assets in this directory are also served automatically via express.static.
 const htmlDir = path.join(__dirname, "..", "Frontend", "frontend", "src", "HTML");
+// The landing page, read once in production and on every request while developing
+let homeCache = null;
+const homeHtml = () => (process.env.NODE_ENV === "production" && homeCache) || (homeCache = fs.readFileSync(path.join(htmlDir, "home.html"), "utf8"));
 
 // Serve all files inside htmlDir as static assets (CSS, images, etc.)
 // index: false — otherwise "/" serves index.html and the home.html route below never runs
-app.use(express.static(htmlDir, { index: false }));
+// gzip every text response (pages, CSS, JS, JSON): trade lists shrink to about a tenth
+app.use(compression());
+
+// Files that never change between deploys (the chart library, icons, preview image) are
+// cached for a week. Our own CSS and JS have no version in their names, so the browser
+// re-checks them each time (a quick 304 when unchanged) and a deploy shows up at once.
+app.use(express.static(htmlDir, {
+  index: false,
+  setHeaders: (res, file) => {
+    const long = /[\\/]vendor[\\/]|\.(svg|png|jpg|webp|woff2?)$/.test(file);
+    res.setHeader("Cache-Control", long ? "public, max-age=604800" : "no-cache");
+  },
+}));
 
 // ── Page routes ────────────────────────────────────────────────────────────────
 // Each route sends the matching .html file so users can navigate by URL.
@@ -129,7 +146,9 @@ app.use(express.static(htmlDir, { index: false }));
 
 // Landing page — shown to unauthenticated visitors
 app.get("/", (req, res) => {
-  res.sendFile(path.join(htmlDir, "home.html"));
+  // Link previews need absolute URLs, so the page's %APP_URL% placeholders are filled in here
+  const appUrl = (process.env.APP_URL || `${req.protocol}://${req.get("host")}`).replace(/\/+$/, "").replace(/[^\w.:\/-]/g, "");   // a forged Host header can't break out of the attribute
+  res.type("html").send(homeHtml().replaceAll("%APP_URL%", appUrl));
 });
 
 // Login page — email + password form that exchanges credentials for a JWT
@@ -197,6 +216,14 @@ app.get("/prop", (req, res) => {
   res.sendFile(path.join(htmlDir, "prop.html"));
 });
 
+app.get("/simulator", (req, res) => {
+  res.sendFile(path.join(htmlDir, "simulator.html"));
+});
+
+app.get("/verify-email", (req, res) => {
+  res.sendFile(path.join(htmlDir, "verify-email.html"));
+});
+
 app.get("/reset-password", (req, res) => {
   res.sendFile(path.join(htmlDir, "reset-password.html"));
 });
@@ -206,6 +233,10 @@ app.get("/favicon.ico", (req, res) => res.redirect(301, "/favicon.svg"));
 // Legal pages — linked from the home page footer and registration form
 app.get("/terms",   (req, res) => res.sendFile(path.join(htmlDir, "terms.html")));
 app.get("/privacy", (req, res) => res.sendFile(path.join(htmlDir, "privacy.html")));
+
+// ── 404: unknown API routes get JSON, unknown pages get a proper page ──────────
+app.use("/api", (req, res) => res.status(404).json({ message: "Not found" }));
+app.use((req, res) => res.status(404).sendFile(path.join(htmlDir, "404.html")));
 
 // ── Global error-handling middleware ───────────────────────────────────────────
 // This runs AFTER all routes.  If any route calls next(err) or throws an
@@ -224,7 +255,7 @@ app.use((err, req, res, next) => {
 
 // ── Start (only when run directly, not when required by tests) ─────────────────
 if (require.main === module) {
-  // ── MongoDB Atlas connection ────────────────────────────────────────────────────
+  // ── MongoDB connection ────────────────────────────────────────────────────
   // Mongoose connects to the Atlas cluster defined in MONGODB_URI.
   // serverSelectionTimeoutMS: how long to wait when finding a server (5 s).
   // socketTimeoutMS: how long to wait for a query response (45 s).
@@ -235,8 +266,8 @@ if (require.main === module) {
     socketTimeoutMS: 45000,
   })
     .then(() => {
-      console.log("✅ MongoDB Atlas connected successfully");
-      console.log("📊 Database: tradenotion");
+      console.log("✅ MongoDB connected");
+      console.log(`📊 Database: ${mongoose.connection.name}`);
     })
     .catch(err => {
       // If the initial connection fails (bad URI, network issues), log the error
@@ -250,7 +281,7 @@ if (require.main === module) {
 
   // Fired each time Mongoose successfully opens a connection to Atlas
   mongoose.connection.on('connected', () => {
-    console.log('🔗 Mongoose connected to MongoDB Atlas');
+    console.log('🔗 Mongoose connected');
   });
 
   // Fired if a connection-level error occurs while the app is running
@@ -260,7 +291,7 @@ if (require.main === module) {
 
   // Fired when Mongoose loses its connection (network interruption, Atlas restart, etc.)
   mongoose.connection.on('disconnected', () => {
-    console.log('🔌 Mongoose disconnected from MongoDB Atlas');
+    console.log('🔌 Mongoose disconnected');
   });
 
   // ── Graceful shutdown ──────────────────────────────────────────────────────────

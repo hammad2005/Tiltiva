@@ -26,6 +26,7 @@ const router      = express.Router();
 const Goal        = require('../models/Goal');
 const Trade       = require('../models/Trade');
 const { protect } = require('../middleware/auth');
+const { friendly } = require('../utils/errors');
 
 // Require a valid JWT for every route in this file
 router.use(protect);
@@ -93,7 +94,7 @@ router.get('/', async (req, res) => {
     res.json({ success: true, count: goals.length, goals });
   } catch (error) {
     console.error('Error fetching goals:', error);
-    res.status(500).json({ message: 'Error fetching goals', error: error.message });
+    res.status(500).json({ message: 'Error fetching goals' });
   }
 });
 
@@ -122,7 +123,7 @@ router.get('/:id', async (req, res) => {
     res.json({ success: true, goal });
   } catch (error) {
     console.error('Error fetching goal:', error);
-    res.status(500).json({ message: 'Error fetching goal', error: error.message });
+    res.status(500).json({ message: 'Error fetching goal' });
   }
 });
 
@@ -147,13 +148,14 @@ router.post('/', async (req, res) => {
       user: req.user._id  // Always use the ID from the verified JWT, never trust the client
     };
 
+    if (await Goal.countDocuments({ user: req.user._id }) >= 100) return res.status(400).json({ message: 'You can have up to 100 goals.' });
     const goal = await Goal.create(goalData);
     await syncGoals(req.user._id, [goal]);   // an autoTrack goal starts at its real value
 
     res.status(201).json({ success: true, goal });
   } catch (error) {
     console.error('Error creating goal:', error);
-    res.status(error.name === 'ValidationError' ? 400 : 500).json({ message: 'Error creating goal', error: error.message });
+    res.status(error.name === 'ValidationError' ? 400 : 500).json({ message: friendly(error, 'Could not save the goal. Check the fields and try again.') });
   }
 });
 
@@ -193,7 +195,7 @@ router.put('/:id', async (req, res) => {
     res.json({ success: true, goal });
   } catch (error) {
     console.error('Error updating goal:', error);
-    res.status(error.name === 'ValidationError' ? 400 : 500).json({ message: 'Error updating goal', error: error.message });
+    res.status(error.name === 'ValidationError' ? 400 : 500).json({ message: friendly(error, 'Could not save the goal. Check the fields and try again.') });
   }
 });
 
@@ -224,7 +226,7 @@ router.delete('/:id', async (req, res) => {
     res.json({ success: true, message: 'Goal deleted' });
   } catch (error) {
     console.error('Error deleting goal:', error);
-    res.status(500).json({ message: 'Error deleting goal', error: error.message });
+    res.status(500).json({ message: 'Error deleting goal' });
   }
 });
 
@@ -278,7 +280,7 @@ router.patch('/:id/progress', async (req, res) => {
     res.json({ success: true, goal });
   } catch (error) {
     console.error('Error updating progress:', error);
-    res.status(500).json({ message: 'Error updating progress', error: error.message });
+    res.status(500).json({ message: 'Error updating progress' });
   }
 });
 

@@ -39,6 +39,7 @@ const tradeSchema = new mongoose.Schema({
   // Stored in uppercase so "aapl" and "AAPL" are treated as the same symbol.
   symbol: {
     type: String,
+    maxlength: [20, 'Symbols are 20 characters at most'],
     required: [true, 'Please provide a symbol'],
     uppercase: true,
     trim: true
@@ -48,6 +49,8 @@ const tradeSchema = new mongoose.Schema({
   // Stored as UTC midnight so calendar grouping by day is reliable.
   date: {
     type: Date,
+    // No trades before 1990 or in the future (two days of slack for time zones)
+    validate: { validator: (d) => d >= new Date('1990-01-01') && d <= new Date(Date.now() + 2 * 864e5), message: 'Pick a date between 1990 and today' },
     required: true,
     default: Date.now
   },
@@ -56,6 +59,7 @@ const tradeSchema = new mongoose.Schema({
   // Lets the user override the auto-detected day of the week.
   tradingDay: {
     type: String,
+    maxlength: 20,
     default: null
   },
 
@@ -85,6 +89,7 @@ const tradeSchema = new mongoose.Schema({
   // the user added via the Settings page.  Free-text so users can enter anything.
   model: {
     type: String,
+    maxlength: [80, 'Setup names are 80 characters at most'],
     default: null
   },
 
@@ -92,17 +97,23 @@ const tradeSchema = new mongoose.Schema({
 
   // Price at which the position was opened.
   entryPrice: {
-    type: Number
+    type: Number,
+    min: [-1e9, 'That price is too large'],
+    max: [1e9, 'That price is too large']
   },
 
   // Price at which the position was closed.
   exitPrice: {
-    type: Number
+    type: Number,
+    min: [-1e9, 'That price is too large'],
+    max: [1e9, 'That price is too large']
   },
 
   // Number of shares, contracts, or units traded.
   shares: {
     type: Number,
+    min: [0, 'Size can\'t be negative'],
+    max: [1e9, 'That size is too large'],
     default: null
   },
 
@@ -112,6 +123,8 @@ const tradeSchema = new mongoose.Schema({
   // Positive = profit, negative = loss.
   profitLoss: {
     type: Number,
+    min: [-1e8, 'That P&L is too large'],
+    max: [1e8, 'That P&L is too large'],
     required: true
   },
 
@@ -128,22 +141,33 @@ const tradeSchema = new mongoose.Schema({
   // Entered manually by the user — not calculated automatically.
   riskRewardRatio: {
     type: String,
+    maxlength: [20, 'R:R is 20 characters at most'],
     default: null
   },
 
   // Price level at which the trade would be automatically closed to cap losses.
   stopLoss: {
-    type: Number
+    type: Number,
+    min: [-1e9, 'That price is too large'],
+    max: [1e9, 'That price is too large']
   },
 
   // Price level at which the user planned to take profits.
   takeProfit: {
-    type: Number
+    type: Number,
+    min: [-1e9, 'That price is too large'],
+    max: [1e9, 'That price is too large']
   },
+
+  // The prop firm account the trade was taken in (optional). The simulator can replay
+  // one account's trades; deleting the account unlinks its trades (routes/prop.js).
+  propAccount: { type: mongoose.Schema.Types.ObjectId, ref: 'PropAccount', default: null },
 
   // Dollar amount the user was willing to risk on this trade (i.e. the "1R" value).
   riskAmount: {
-    type: Number
+    type: Number,
+    min: [0, 'Risk can\'t be negative'],
+    max: [1e8, 'That risk is too large']
   },
 
   // ── Outcome ──────────────────────────────────────────────────────────────────

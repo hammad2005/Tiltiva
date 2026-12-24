@@ -23,6 +23,7 @@ const express                        = require('express');
 const router                         = express.Router();
 const jwt                            = require('jsonwebtoken');
 const crypto                         = require('crypto');
+const bcrypt                         = require('bcryptjs');
 const rateLimit                      = require('express-rate-limit');
 const { body, validationResult }     = require('express-validator');
 const User         = require('../models/User');
@@ -44,6 +45,13 @@ const validate = (req, res, next) => {
   }
   next();
 };
+
+// Plain messages only: raw Mongoose errors leak field names and can echo the input back
+function sendError(res, error, what, invalidMsg = 'Check the form and try again.') {
+  if (error.name === 'ValidationError' || error.name === 'CastError') return res.status(400).json({ message: invalidMsg });
+  console.error(`Could not ${what}:`, error);
+  res.status(500).json({ message: `Could not ${what}. Please try again.` });
+}
 
 // ── Validation rule sets ───────────────────────────────────────────────────────
 // Each array is spread into the route as middleware so Express runs them in order
@@ -121,68 +129,110 @@ const JWT_SECRET = process.env.JWT_SECRET;
 // ── Helper: generateToken ──────────────────────────────────────────────────────
 /**
  * Signs a new JWT containing the user's MongoDB _id.
- * The token expires in 30 days, after which the user must log in again.
+ * The token expires in 7 days, after which the user must log in again.
  *
  * @param   {object} user — The user document (its _id and tokenVersion go in the token).
  * @returns {string}        — A signed JWT string to send to the client.
  */
 const generateToken = (user) => {
   // v = the account's tokenVersion: changing the password bumps it and ends this token
-  return jwt.sign({ id: user._id, v: user.tokenVersion || 0 }, JWT_SECRET, { expiresIn: '30d' });
+  return jwt.sign({ id: user._id, v: user.tokenVersion || 0 }, JWT_SECRET, { expiresIn: '7d' });
 };
 
-// ── POST /api/auth/register ────────────────────────────────────────────────────
+// ── Email links (reset password, confirm email) ────────────────────────────────
+const RESET_MINUTES = 30;
+const hashToken = (t) => crypto.createHash('sha256').update(t).digest('hex');
+// Links always point at APP_URL, never at the request's Host header, which a caller controls
+const appUrl = () => (process.env.APP_URL || `http://localhost:${process.env.PORT || 5000}`).replace(/\/+$/, '');
+
+// ── Sign-ups ───────────────────────────────────────────────────────────────────
+// Open unless SIGNUPS_OPEN=false in the environment: a switch to close sign-ups in a hurry.
+// Checked here on the server, since hiding the button wouldn't stop a direct request.
+const signupsOpen = () => process.env.SIGNUPS_OPEN !== 'false';
+const VERIFY_HOURS = 24;
+
+// GET /api/auth/config — what the register page needs to know: is sign-up open
+router.get('/config', (req, res) => res.json({ signupsOpen: signupsOpen() }));
+
+
+// A fresh one-time token: the link gets the token, the database only its hash
+function newToken() {
+  const token = crypto.randomBytes(32).toString('hex');
+  return { token, hash: hashToken(token) };
+}
+
+function sendVerifyEmail(user, token) {
+  return sendMail({
+    to: user.email,
+    subject: 'Confirm your Tiltiva account',
+    text: `Hi ${user.name},\n\nConfirm your email to start your journal:\n${appUrl()}/verify-email#token=${token}\n\nThe link works for ${VERIFY_HOURS} hours. If you didn't sign up, ignore this email and nothing happens.\n`,
+  }).catch((e) => console.error('Verify email failed:', e.message));
+}
+
 /**
- * Create a new user account.
+ * POST /api/auth/register   { name, email, password, tradingExperience }
  *
- * Request body: { name, email, password, tradingExperience }
- *
- * Steps:
- *   1. Check that no existing user has the same email.
- *   2. Create the User document — the pre-save hook hashes the password automatically.
- *   3. Generate a JWT so the user is immediately logged in after registering.
- *
- * Response: 201 { success, token, user: { id, name, email, tradingExperience } }
- * Errors:   400 if the email is already taken
- *           500 on any unexpected server error
+ * Always answers 202 "check your email", whether or not the address already has an
+ * account, so sign-up can't be used to find out who uses Tiltiva:
+ *   new address      → account created unconfirmed; a confirmation link is emailed
+ *   existing address → that owner gets an email saying someone tried, with log-in and reset links
+ * The existing-address path also runs a bcrypt hash, so both take about the same time.
  */
-router.post('/register', registerLimiter, registerRules, validate, async (req, res) => {
-  try {
-    const { name, email, password, tradingExperience } = req.body;
+router.post('/register',
+  (req, res, next) => (signupsOpen() ? next() : res.status(403).json({ message: 'Sign-ups are closed for now. Check back soon.' })),
+  registerLimiter, registerRules, validate,
+  async (req, res) => {
+    const generic = { success: true, message: `Check your email to confirm your account. The link works for ${VERIFY_HOURS} hours.` };
+    try {
+      const { name, email, password, tradingExperience } = req.body;
 
-    // Prevent duplicate accounts — email must be unique across all users
-    const existingUser = await User.findOne({ email });
-    if (existingUser) {
-      return res.status(400).json({ message: 'User already exists with this email' });
-    }
-
-    // Create the user — bcrypt hashing happens automatically in the User pre-save hook
-    const user = await User.create({
-      name,
-      email,
-      password,
-      tradingExperience
-    });
-
-    // Issue a JWT so the client can start making authenticated requests right away
-    const token = generateToken(user);
-
-    res.status(201).json({
-      success: true,
-      token,
-      // Only return the fields the client needs — the password hash is excluded by toJSON()
-      user: {
-        id:               user._id,
-        name:             user.name,
-        email:            user.email,
-        tradingExperience: user.tradingExperience
+      const existing = await User.findOne({ email });
+      if (existing) {
+        await bcrypt.hash(password, 10);   // keep the timing the same as creating an account
+        sendMail({
+          to: existing.email,
+          subject: 'Someone tried to sign up with your email',
+          text: `Hi ${existing.name},\n\nSomeone tried to create a Tiltiva account with this email, but you already have one.\n\nLog in: ${appUrl()}/login\nForgot your password? ${appUrl()}/reset-password\n\nIf this wasn't you, you can ignore this email.\n`,
+        }).catch((e) => console.error('Duplicate sign-up email failed:', e.message));
+        return res.status(202).json(generic);
       }
-    });
-  } catch (error) {
-    console.error('Registration error:', error);
-    res.status(500).json({ message: 'Error creating user', error: error.message });
-  }
-});
+
+      const { token, hash } = newToken();
+      const user = await User.create({
+        name, email, password, tradingExperience,
+        emailVerified: false,
+        verifyEmailHash: hash,
+        verifyEmailExpires: Date.now() + VERIFY_HOURS * 3600 * 1000,
+      });
+      sendVerifyEmail(user, token);
+      res.status(202).json(generic);
+    } catch (error) {
+      if (error.name === 'ValidationError') return res.status(400).json({ message: 'Check the form and try again.' });
+      console.error('Registration error:', error);
+      res.status(500).json({ message: 'Could not create the account. Please try again.' });
+    }
+  });
+
+/**
+ * POST /api/auth/verify-email   { token }
+ * Confirms the address from the emailed link and logs the user straight in.
+ */
+router.post('/verify-email', resetLimiter,
+  body('token').isString().isLength({ min: 64, max: 64 }).withMessage('This link is not valid.'), validate,
+  async (req, res) => {
+    try {
+      const user = await User.findOne({ verifyEmailHash: hashToken(req.body.token), verifyEmailExpires: { $gt: Date.now() } });
+      if (!user) return res.status(400).json({ message: 'This link has expired or was already used. Log in and we\'ll send a new one.' });
+      user.emailVerified = true;
+      user.verifyEmailHash = undefined;
+      user.verifyEmailExpires = undefined;
+      await user.save();
+      res.json({ success: true, token: generateToken(user) });
+    } catch (error) {
+      console.error('Verify email error:', error);
+      res.status(500).json({ message: 'Could not confirm the email. Please try again.' });
+    }
+  });
 
 // ── POST /api/auth/login ───────────────────────────────────────────────────────
 /**
@@ -203,7 +253,22 @@ router.post('/register', registerLimiter, registerRules, validate, async (req, r
  *               "user not found" and "wrong password" to avoid user enumeration)
  *           500 on any unexpected server error
  */
-router.post('/login', loginLimiter, loginRules, validate, async (req, res) => {
+// Failed logins per account (per email), on top of the per-IP limit: 5 wrong passwords in
+// 15 minutes locks that email out for the rest of the window. Counted the same for emails
+// with and without an account, so the lock doesn't reveal which exist. Successes don't count.
+const accountLimiter = rateLimit({
+  windowMs: 15 * 60 * 1000,
+  max: 5,
+  keyGenerator: (req) => `login:${req.body.email}`,
+  skipSuccessfulRequests: true,
+  message: { message: 'Too many wrong passwords for this email. Try again in 15 minutes, or reset your password.' },
+  standardHeaders: true,
+  legacyHeaders: false,
+});
+// Compared against when the email has no account, so both answers take the same time
+const DUMMY_HASH = bcrypt.hashSync('not-a-real-password', 10);
+
+router.post('/login', loginLimiter, loginRules, validate, accountLimiter, async (req, res) => {
   try {
     const { email, password } = req.body;
 
@@ -213,6 +278,7 @@ router.post('/login', loginLimiter, loginRules, validate, async (req, res) => {
     // Return the same generic message whether the user doesn't exist or the
     // password is wrong — prevents attackers from learning which emails are registered
     if (!user) {
+      await bcrypt.compare(password, DUMMY_HASH);
       return res.status(401).json({ message: 'Invalid credentials' });
     }
 
@@ -221,6 +287,16 @@ router.post('/login', loginLimiter, loginRules, validate, async (req, res) => {
 
     if (!isPasswordValid) {
       return res.status(401).json({ message: 'Invalid credentials' });
+    }
+
+    // Right password, email never confirmed: send a fresh link instead of logging in
+    if (user.emailVerified === false) {
+      const { token, hash } = newToken();
+      user.verifyEmailHash = hash;
+      user.verifyEmailExpires = Date.now() + VERIFY_HOURS * 3600 * 1000;
+      await user.save();
+      sendVerifyEmail(user, token);
+      return res.status(403).json({ message: 'Confirm your email first. We just sent you a new link.', unverified: true });
     }
 
     // Record when the user last signed in (displayed on the Settings → Plan page)
@@ -241,15 +317,11 @@ router.post('/login', loginLimiter, loginRules, validate, async (req, res) => {
     });
   } catch (error) {
     console.error('Login error:', error);
-    res.status(500).json({ message: 'Error logging in', error: error.message });
+    res.status(500).json({ message: 'Could not log you in. Please try again.' });
   }
 });
 
 // ── Forgot / reset password ────────────────────────────────────────────────────
-const RESET_MINUTES = 30;
-const hashToken = (t) => crypto.createHash('sha256').update(t).digest('hex');
-// Links always point at APP_URL, never at the request's Host header, which a caller controls
-const appUrl = () => (process.env.APP_URL || `http://localhost:${process.env.PORT || 5000}`).replace(/\/+$/, '');
 
 /**
  * POST /api/auth/forgot-password   { email }
@@ -272,8 +344,8 @@ router.post('/forgot-password', forgotLimiter, loginRules[0], validate, async (r
     const link = `${appUrl()}/reset-password#token=${token}`;
     sendMail({
       to: user.email,
-      subject: 'Reset your Trade Notion password',
-      text: `Hi ${user.name},\n\nSomeone (hopefully you) asked to reset the password for your Trade Notion account.\n\nChoose a new password here:\n${link}\n\nThe link works once, for ${RESET_MINUTES} minutes. If you didn't ask for this, ignore this email: your password stays the same.\n`,
+      subject: 'Reset your Tiltiva password',
+      text: `Hi ${user.name},\n\nSomeone (hopefully you) asked to reset the password for your Tiltiva account.\n\nChoose a new password here:\n${link}\n\nThe link works once, for ${RESET_MINUTES} minutes. If you didn't ask for this, ignore this email: your password stays the same.\n`,
     }).catch((e) => console.error('Reset email failed:', e.message));
 
     res.json(generic);
@@ -344,17 +416,33 @@ router.get('/me', protect, async (req, res) => {
  * Response: 200 { success, user }
  * Errors:   400 on validation failure (e.g. invalid email format)
  */
-router.put('/profile', protect, async (req, res) => {
+const profileRules = [
+  body('email').optional().trim().isEmail().withMessage('Please provide a valid email address').normalizeEmail(),
+  body('name').optional().trim().notEmpty().withMessage('Name can\'t be empty').isLength({ max: 80 }),
+  body('bio').optional({ values: 'null' }).isString().isLength({ max: 300 }).withMessage('Bio is too long'),
+];
+router.put('/profile', protect, profileRules, validate, async (req, res) => {
   try {
-    const { name, email, tradingExperience, bio } = req.body;
-    const user = await User.findByIdAndUpdate(
-      req.user._id,
-      { name, email, tradingExperience, bio },
-      { new: true, runValidators: true }
-    );
-    res.json({ success: true, user });
+    const { name, email, tradingExperience, bio, currentPassword } = req.body;
+    const user = await User.findById(req.user._id).select('+password');
+
+    // A stolen session must not be able to take over the account by changing its email
+    if (email !== undefined && email !== user.email) {
+      if (!currentPassword || !(await user.comparePassword(currentPassword))) {
+        return res.status(400).json({ message: 'Enter your current password to change your email.', needPassword: true });
+      }
+      if (await User.exists({ email })) return res.status(400).json({ message: 'That email can\'t be used. Try another.' });
+      user.email = email;
+    }
+    if (name !== undefined) user.name = name;
+    if (tradingExperience !== undefined) user.tradingExperience = tradingExperience;
+    if (bio !== undefined) user.bio = bio;
+    await user.save();
+    res.json({ success: true, user: await User.findById(user._id) });
   } catch (error) {
-    res.status(400).json({ message: error.message });
+    if (error.name === 'ValidationError') return res.status(400).json({ message: 'Check the form and try again.' });
+    console.error('Profile update error:', error);
+    res.status(500).json({ message: 'Could not save the profile. Please try again.' });
   }
 });
 
@@ -396,7 +484,7 @@ router.put('/password', protect, async (req, res) => {
     // Other sessions are now logged out; this one carries on with a fresh token
     res.json({ success: true, message: 'Password updated successfully', token: generateToken(user) });
   } catch (error) {
-    res.status(400).json({ message: error.message });
+    sendError(res, error, 'update the password', 'The new password needs at least 8 characters.');
   }
 });
 
@@ -423,7 +511,7 @@ router.put('/preferences', protect, async (req, res) => {
     );
     res.json({ success: true, user });
   } catch (error) {
-    res.status(400).json({ message: error.message });
+    sendError(res, error, 'save preferences');
   }
 });
 
@@ -446,7 +534,7 @@ router.put('/notifications', protect, async (req, res) => {
     );
     res.json({ success: true, user });
   } catch (error) {
-    res.status(400).json({ message: error.message });
+    sendError(res, error, 'save notifications');
   }
 });
 
@@ -469,6 +557,10 @@ router.put('/notifications', protect, async (req, res) => {
 router.delete('/account', protect, async (req, res) => {
   try {
     const userId = req.user._id;
+    const me = await User.findById(userId).select('+password');
+    if (!req.body?.password || !(await me.comparePassword(req.body.password))) {
+      return res.status(400).json({ message: 'Your password is incorrect.' });
+    }
 
     // Run all deletions concurrently — no operation depends on another completing first
     await Promise.all([
@@ -482,7 +574,8 @@ router.delete('/account', protect, async (req, res) => {
 
     res.json({ success: true, message: 'Account deleted' });
   } catch (error) {
-    res.status(500).json({ message: 'Error deleting account', error: error.message });
+    console.error('Account deletion error:', error);
+    res.status(500).json({ message: 'Could not delete the account. Please try again.' });
   }
 });
 

@@ -3,7 +3,7 @@
  *
  * .env:
  *   RESEND_API_KEY  — from resend.com; without it, nothing is sent
- *   MAIL_FROM       — e.g. "Trade Notion <no-reply@yourdomain.com>" (a domain verified in Resend)
+ *   MAIL_FROM       — e.g. "Tiltiva <no-reply@yourdomain.com>" (a domain verified in Resend)
  *
  * With no key, outside production the email is printed to the server console instead,
  * so password reset can be tried locally. In production with no key it logs a warning.
@@ -22,7 +22,7 @@ async function sendMail({ to, subject, text }) {
   const res = await fetch('https://api.resend.com/emails', {
     method: 'POST',
     headers: { Authorization: `Bearer ${key}`, 'Content-Type': 'application/json' },
-    body: JSON.stringify({ from: process.env.MAIL_FROM || 'Trade Notion <onboarding@resend.dev>', to, subject, text }),
+    body: JSON.stringify({ from: process.env.MAIL_FROM || 'Tiltiva <onboarding@resend.dev>', to, subject, text }),
   });
   if (!res.ok) throw new Error(`Resend responded ${res.status}: ${(await res.text()).slice(0, 200)}`);
 }

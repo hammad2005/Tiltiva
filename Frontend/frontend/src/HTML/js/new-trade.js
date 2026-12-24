@@ -6,7 +6,6 @@
  * Needs: actions.js, shell.js, ui.js.
  */
 
-function logout() { localStorage.removeItem('token'); window.location.href = '/login'; }
 
 const $ = (id) => document.getElementById(id);
 const { esc, money, plClass } = TN;
@@ -223,6 +222,7 @@ $('tradeForm').addEventListener('submit', async (e) => {
         stopLoss:   $('stopLoss').value || null,
         takeProfit: $('takeProfit').value || null,
         marketCondition: $('marketCondition').value || null,
+        propAccount: $('propAccount').value || null,
         notes: {
             tradingDay:      weekday($('date').value) || null,
             session:         $('session').value || null,
@@ -254,6 +254,7 @@ function goToTrades() { window.location.href = '/trades'; }
 const charts = Charts.mount($('shots'));   // held until the trade is saved
 
 updateModelDropdown();
+TN.propAccounts($('propAccount'));
 TN.api('/api/settings').then(({ settings }) => {
     customModels = (settings && settings.customModels) || [];
     customTags = (settings && settings.customMistakeTags) || [];

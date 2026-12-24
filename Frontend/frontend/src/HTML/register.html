@@ -4,7 +4,7 @@
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
     <link rel="icon" href="/favicon.svg" type="image/svg+xml">
-    <title>Create your account - Trade Notion</title>
+    <title>Create your account - Tiltiva</title>
 
     <!--
         register.html — served at GET /register
@@ -24,7 +24,7 @@
 
     <nav aria-label="Main">
         <div class="wrap nav-inner">
-            <a href="/" class="logo">trade notion</a>
+            <a href="/" class="logo">Tiltiva</a>
             <div class="nav-auth"><span class="hide-sm">Have an account?</span> <a href="/login" class="link-quiet" style="color:var(--ink)">Log in</a></div>
         </div>
     </nav>
@@ -33,15 +33,24 @@
         <section class="auth-main">
             <div class="form-col">
                 <p class="eyebrow">Create account</p>
-                <h1>Start your journal.</h1>
-                <p class="lede">Takes a minute. You can log your first trade right after.</p>
+                <h1 id="heading">Start your journal.</h1>
+                <p class="lede" id="lede">Takes a minute. We'll email you a link to confirm, then you can log your first trade.</p>
+
+                <!-- Shown instead of the form while sign-ups are closed (SIGNUPS_OPEN on the server) -->
+                <div class="done-note" id="closedNote" data-signup-closed hidden>
+                    <p><strong>Sign-ups open soon.</strong> Tiltiva is in a small private test before it opens to everyone.</p>
+                    <small>Check back soon, or <a href="/login">log in</a> if you already have an account.</small>
+                </div>
+
+                <!-- After signing up -->
+                <div class="done-note" id="done" role="status" hidden></div>
 
                 <div id="alert" class="alert" role="alert" aria-live="assertive">
                     <span class="alert-mark" aria-hidden="true">!</span>
                     <span id="alertText"></span>
                 </div>
 
-                <form id="registerForm" method="post" novalidate>
+                <form id="registerForm" method="post" novalidate data-signup>
                     <div class="field">
                         <label for="fullName">Name</label>
                         <input type="text" id="fullName" name="name" placeholder="How you'd like to be addressed"
@@ -60,16 +69,9 @@
                         <label for="password">Password</label>
                         <div class="control">
                             <input type="password" id="password" name="password" placeholder="At least 8 characters"
-                                   autocomplete="new-password" required minlength="8" aria-describedby="rules passwordHint">
+                                   autocomplete="new-password" required minlength="8" aria-describedby="passwordHint">
                             <button type="button" class="reveal" id="reveal" aria-pressed="false" aria-controls="password">Show</button>
                         </div>
-                        <div class="strength" id="strength" data-score="0" aria-hidden="true"><i></i><i></i><i></i><i></i></div>
-                        <ul class="rules" id="rules" aria-label="Password rules">
-                            <li data-rule="length">8+ characters <span class="req">required</span></li>
-                            <li data-rule="case">Upper and lower case</li>
-                            <li data-rule="digit">A number</li>
-                            <li data-rule="symbol">A symbol</li>
-                        </ul>
                         <div id="passwordHint" class="hint" aria-live="polite"></div>
                     </div>
 
@@ -123,7 +125,7 @@
 
     <footer>
         <div class="wrap foot-inner">
-            <span>&copy; 2026 Trade Notion</span>
+            <span>&copy; 2026 Tiltiva</span>
             <div class="foot-links">
                 <a href="/terms">Terms</a>
                 <a href="/privacy">Privacy</a>
@@ -131,6 +133,7 @@
         </div>
     </footer>
 
+    <script src="/js/signups.js"></script>
     <script src="/js/register.js"></script>
 </body>
 </html>

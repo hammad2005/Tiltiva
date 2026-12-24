@@ -5,11 +5,6 @@
  */
 const { esc, money, plClass, date, sideTag, emotionTag, tag, api } = TN;
 
-function logout() {
-  localStorage.removeItem('token');
-  window.location.href = '/login';
-}
-
 const $ = (id) => document.getElementById(id);
 const sum = (arr) => arr.reduce((a, b) => a + b, 0);
 const pl = (t) => Number(t.profitLoss) || 0;

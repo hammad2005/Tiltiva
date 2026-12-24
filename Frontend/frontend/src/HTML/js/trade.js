@@ -6,7 +6,6 @@
  * Keys: J older, K newer, Ctrl/Cmd+S save. Needs: actions.js, shell.js, ui.js.
  */
 
-function logout() { localStorage.removeItem('token'); window.location.href = '/login'; }
 
 const $ = (id) => document.getElementById(id);
 const { esc, money, plClass } = TN;
@@ -28,7 +27,7 @@ let snapshot = '';
 async function load() {
     let trades;
     try {
-        const [t, s] = await Promise.all([TN.api('/api/trades'), TN.api('/api/settings').catch(() => ({}))]);
+        const [t, s] = await Promise.all([TN.api('/api/trades'), TN.api('/api/settings').catch(() => ({})), TN.propAccounts($('propAccount'))]);
         trades = t.trades || [];
         userRules = (s.settings && s.settings.rules) || [];
     }
@@ -61,6 +60,7 @@ function fill() {
     $('riskReward').value = t.riskRewardRatio || '';
     for (const f of ['entryPrice', 'exitPrice', 'stopLoss', 'takeProfit']) $(f).value = t[f] ?? '';
     $('marketCondition').value = t.marketCondition || '';
+    $('propAccount').value = t.propAccount || '';
     confSet = t.confidenceLevel != null;
     $('confidenceLevel').value = t.confidenceLevel ?? 5;
     $('emotionBefore').value = t.emotionBefore || '';
@@ -97,7 +97,7 @@ function renderLive() {
     $('clearConf').hidden = !confSet;
     const sym = $('symbol').value.trim().toUpperCase() || 'Trade';
     $('crumbSym').textContent = sym;
-    document.title = `${sym} · ${$('date').value} - Trade Notion`;
+    document.title = `${sym} · ${$('date').value} - Tiltiva`;
 }
 
 function renderTags() {
@@ -119,7 +119,7 @@ $('confidenceLevel').addEventListener('input', () => { confSet = true; });
 
 /* ── Dirty tracking ────────────────────────────────────────────────────── */
 
-const FIELDS = ['symbol', 'date', 'direction', 'model', 'shares', 'profitLoss', 'result', 'session', 'riskReward', 'entryPrice', 'exitPrice', 'stopLoss', 'takeProfit', 'marketCondition', 'confidenceLevel', 'emotionBefore', 'emotionAfter', 'whatWentRight', 'whatWentWrong'];
+const FIELDS = ['symbol', 'date', 'direction', 'model', 'shares', 'profitLoss', 'result', 'session', 'riskReward', 'entryPrice', 'exitPrice', 'stopLoss', 'takeProfit', 'marketCondition', 'propAccount', 'confidenceLevel', 'emotionBefore', 'emotionAfter', 'whatWentRight', 'whatWentWrong'];
 const state = () => JSON.stringify([FIELDS.map((f) => $(f).value), confSet, mistakeTags, TN.brokenRules($('rulesList'))]);
 const dirty = () => trade && state() !== snapshot;
 function checkDirty() { $('savebar').hidden = !dirty(); }
@@ -152,6 +152,7 @@ async function save() {
         stopLoss: $('stopLoss').value,
         takeProfit: $('takeProfit').value,
         marketCondition: $('marketCondition').value,
+        propAccount: $('propAccount').value || null,
         notes: {
             session: $('session').value || null,
             riskRewardRatio: $('riskReward').value.trim() || null,

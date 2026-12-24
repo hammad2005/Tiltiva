@@ -1,8 +1,10 @@
 /*
  * register.js — behaviour for register.html (external file: Helmet's CSP blocks inline scripts)
- * Live password rules + strength meter, confirm-match hint, client-side validation,
- * then POST /api/auth/register. The API returns a JWT, so the new user is logged in
- * immediately (localStorage 'token', the key every app page reads) and sent to /dashboard.
+ * Live password length hint, confirm-match hint, client-side validation,
+ * then POST /api/auth/register. The server answers "check your email" whether or not the
+ * address already has an account (so sign-up can't reveal who uses the app); the emailed
+ * link (/verify-email) confirms the account and logs the user in. While sign-ups are
+ * closed, signups.js hides the form and shows the closed notice instead.
  */
 const $ = (id) => document.getElementById(id);
 const form = $('registerForm');
@@ -11,13 +13,8 @@ const experience = $('experience'), terms = $('terms');
 const submit = $('submit'), label = submit.querySelector('.label');
 const alertBox = $('alert'), alertText = $('alertText');
 
-// Server rule is only "8+ characters"; the other three are advice that fills the meter
-const RULES = {
-  length: (p) => p.length >= 8,
-  case:   (p) => /[a-z]/.test(p) && /[A-Z]/.test(p),
-  digit:  (p) => /[0-9]/.test(p),
-  symbol: (p) => /[^a-zA-Z0-9]/.test(p),
-};
+// The server's only rule is 8+ characters
+const RULES = { length: (p) => p.length >= 8 };
 
 function hint(id, message, kind = '') {
   const el = $(id);
@@ -41,14 +38,8 @@ function setBusy(busy, text) {
 
 // ── Live password feedback ──
 function updateStrength() {
-  const p = password.value;
-  let score = 0;
-  document.querySelectorAll('#rules li').forEach((li) => {
-    const ok = RULES[li.dataset.rule](p);
-    li.classList.toggle('ok', ok);
-    if (ok) score++;
-  });
-  $('strength').dataset.score = p ? String(score) : '0';
+  const n = password.value.length;
+  hint('passwordHint', !n ? '' : n < 8 ? `${8 - n} more character${8 - n === 1 ? '' : 's'}` : 'Long enough', n >= 8 ? 'ok' : '');
 }
 
 function updateMatch() {
@@ -58,7 +49,7 @@ function updateMatch() {
   if (same) invalid(confirmIn, false);
 }
 
-password.addEventListener('input', () => { updateStrength(); updateMatch(); invalid(password, false); hint('passwordHint', ''); });
+password.addEventListener('input', () => { invalid(password, false); updateStrength(); updateMatch(); });
 confirmIn.addEventListener('input', updateMatch);
 nameIn.addEventListener('input', () => { invalid(nameIn, false); hint('nameHint', ''); });
 email.addEventListener('input', () => { invalid(email, false); hint('emailHint', ''); });
@@ -110,20 +101,19 @@ form.addEventListener('submit', async (e) => {
     });
     const data = await res.json().catch(() => ({}));
 
-    if (res.ok && data.token) {
-      localStorage.setItem('token', data.token);
-      setBusy(true, 'Opening your journal…');
-      window.location.replace('/dashboard');
+    if (res.ok) {
+      form.hidden = true;
+      alertBox.classList.remove('show');
+      $('heading').textContent = 'Check your email.';
+      $('lede').textContent = '';
+      const p = document.createElement('p');
+      p.textContent = `We sent a link to ${emailValue}. Open it to confirm your account and you're in.`;
+      $('done').replaceChildren(p);
+      $('done').insertAdjacentHTML('beforeend', '<small>Nothing after a few minutes? Check spam. The link works for 24 hours; logging in later sends a fresh one.</small>');
+      $('done').hidden = false;
       return;
     }
-    if (res.status === 400 && /exists/i.test(data.message || '')) {
-      invalid(email, true);
-      hint('emailHint', 'There\'s already an account with this email.');
-      email.focus();
-      showAlert('That email is already registered. Log in instead, or use a different email.');
-    } else {
-      showAlert(data.message || 'Couldn\'t create your account. Please try again.');
-    }
+    showAlert(data.message || 'Couldn\'t create your account. Please try again.');
   } catch {
     showAlert('Can\'t reach the server. Check your connection and try again.');
   }

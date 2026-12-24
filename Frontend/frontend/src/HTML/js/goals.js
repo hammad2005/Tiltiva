@@ -6,7 +6,6 @@
  * Needs: actions.js, shell.js, ui.js.
  */
 
-function logout() { localStorage.removeItem('token'); window.location.href = '/login'; }
 
 const $ = (id) => document.getElementById(id);
 const { esc, money } = TN;

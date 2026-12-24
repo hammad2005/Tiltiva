@@ -118,5 +118,15 @@ window.TN = (function () {
   }
   const brokenRules = (list) => [...list.querySelectorAll('input:checked')].map((i) => i.value);
 
-  return { sym, esc, money, plClass, cap, date, tag, sideTag, resultTag, emotionTag, hashTag, api, toast, peek, plan, renderRules, brokenRules };
+  // Fill a <select> with the user's prop accounts (for linking a trade); its .prop row stays hidden when there are none
+  async function propAccounts(select, selected) {
+    const { accounts = [] } = await api('/api/prop').catch(() => ({}));
+    select.innerHTML = '<option value="">None</option>' + accounts.map((a) =>
+      `<option value="${esc(a._id)}">${esc([a.firm, a.label, a.size ? money(a.size, { sign: false }).replace(/\.00$/, '') : ''].filter(Boolean).join(' · '))}</option>`).join('');
+    select.value = selected || '';
+    const row = select.closest('.prop');
+    if (row) row.hidden = !accounts.length;
+  }
+
+  return { propAccounts, sym, esc, money, plClass, cap, date, tag, sideTag, resultTag, emotionTag, hashTag, api, toast, peek, plan, renderRules, brokenRules };
 })();

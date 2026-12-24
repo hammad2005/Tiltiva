@@ -4,11 +4,11 @@
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
     <link rel="icon" href="/favicon.svg" type="image/svg+xml">
-    <title>Settings - Trade Notion</title>
+    <title>Settings - Tiltiva</title>
 
     <!--
-        settings.html — served at GET /settings: profile, password, notifications,
-        preferences, plan and account deletion, one section at a time (#hash selects it).
+        settings.html — served at GET /settings: profile, playbook, password,
+        preferences, account details and deletion, one section at a time (#hash selects it).
         Logic: /js/settings.js. Shell: /css/app.css + /js/shell.js.
     -->
 
@@ -56,12 +56,6 @@
         .preview-money { font-family: var(--mono); color: var(--win); }
 
         /* Plan */
-        .plan { padding: 1.25rem 1.4rem; display: flex; justify-content: space-between; align-items: center; gap: 1rem; }
-        .plan h3 { font-size: 1.1rem; }
-        .plan p { color: var(--muted); font-size: 0.88rem; margin-top: 0.15rem; }
-        .features { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 0.75rem; margin: 1rem 0 2rem; }
-        .features div { border: 1px solid var(--line); border-radius: 8px; padding: 0.85rem 1rem; background: var(--surface); font-size: 0.85rem; color: var(--muted); }
-        .features strong { display: block; color: var(--ink); font-weight: 500; margin-bottom: 0.1rem; }
         .props { display: grid; grid-template-columns: 9rem minmax(0, 1fr); gap: 0.55rem 1rem; font-size: 0.9rem; }
         .props dt { color: var(--muted); }
         .props dd { overflow-wrap: anywhere; }
@@ -94,7 +88,6 @@
             .s-nav { position: static; flex-direction: row; overflow-x: auto; gap: 0.25rem; padding-bottom: 0.25rem; }
             .s-nav a { white-space: nowrap; }
             .s-nav a.danger { margin-top: 0; }
-            .features { grid-template-columns: minmax(0, 1fr); }
             .pb-acts { opacity: 1; }
         }
     </style>
@@ -117,9 +110,8 @@
                     <a href="#profile" data-section="profile" class="active">Profile</a>
                     <a href="#playbook" data-section="playbook">Playbook</a>
                     <a href="#account" data-section="account">Password</a>
-                    <a href="#notifications" data-section="notifications">Notifications</a>
                     <a href="#preferences" data-section="preferences">Preferences</a>
-                    <a href="#subscription" data-section="subscription">Plan &amp; account</a>
+                    <a href="#subscription" data-section="subscription">Account</a>
                     <a href="#danger" data-section="danger" class="danger">Delete account</a>
                 </nav>
 
@@ -132,6 +124,7 @@
                         <div class="stack">
                             <div><label class="f-label" for="profileName">Name</label><input type="text" id="profileName" autocomplete="name"></div>
                             <div><label class="f-label" for="profileEmail">Email</label><input type="email" id="profileEmail" autocomplete="email"><p class="note">You sign in with this.</p></div>
+                            <div id="emailPwRow" hidden><label class="f-label" for="profilePassword">Current password</label><input type="password" id="profilePassword" autocomplete="current-password"><p class="note">Needed to change your email.</p></div>
                             <div><label class="f-label" for="profileExperience">Trading experience</label>
                                 <select id="profileExperience">
                                     <option value="beginner">Beginner · under 1 year</option>
@@ -173,16 +166,6 @@
                         <div class="actions"><button class="btn" data-click="savePassword">Update password</button><div class="callout" id="passwordMsg" role="status" hidden></div></div>
                     </section>
 
-                    <!-- Notifications -->
-                    <section id="notifications" class="section" aria-labelledby="h-notif">
-                        <h2 id="h-notif">Notifications</h2>
-                        <p class="lead">Saved to your account. Trade Notion doesn't send email yet, so these apply once it does.</p>
-                        <div class="toggle-row"><div><h4>Email</h4><p>Updates about your account</p></div><label class="switch"><input type="checkbox" id="notifEmail" aria-label="Email notifications"><span></span></label></div>
-                        <div class="toggle-row"><div><h4>Trade reminders</h4><p>A nudge to log the day's trades</p></div><label class="switch"><input type="checkbox" id="notifTradeReminders" aria-label="Trade reminders"><span></span></label></div>
-                        <div class="toggle-row"><div><h4>Weekly summary</h4><p>Your week's numbers every Monday</p></div><label class="switch"><input type="checkbox" id="notifWeeklySummary" aria-label="Weekly summary"><span></span></label></div>
-                        <div class="toggle-row"><div><h4>Goal achievements</h4><p>When you hit a goal's target</p></div><label class="switch"><input type="checkbox" id="notifGoalAchievements" aria-label="Goal achievements"><span></span></label></div>
-                        <div class="actions"><button class="btn" data-click="saveNotifications">Save</button><div class="callout" id="notifMsg" role="status" hidden></div></div>
-                    </section>
 
                     <!-- Preferences -->
                     <section id="preferences" class="section" aria-labelledby="h-prefs">
@@ -199,15 +182,8 @@
 
                     <!-- Plan & account -->
                     <section id="subscription" class="section" aria-labelledby="h-plan">
-                        <h2 id="h-plan">Plan &amp; account</h2>
-                        <p class="lead">Trade Notion is free. No subscription, no limits.</p>
-                        <div class="card plan"><div><h3>Free</h3><p>Everything included.</p></div><span class="tag t-green">Active</span></div>
-                        <div class="features">
-                            <div><strong>Unlimited trades</strong>Log as many as you take.</div>
-                            <div><strong>Full analytics</strong>Every chart and table.</div>
-                            <div><strong>Goals</strong>Track targets against your journal.</div>
-                            <div><strong>Calendar &amp; reports</strong>See your month, export to CSV.</div>
-                        </div>
+                        <h2 id="h-plan">Account</h2>
+                        <p class="lead">Tiltiva is free, with no subscription. Each account holds up to 10,000 trades, 200 prop accounts and 100 goals.</p>
                         <dl class="props" id="accountInfo"></dl>
                     </section>
 
@@ -226,6 +202,8 @@
                             </ul>
                             <label class="f-label" for="deleteConfirmInput">Type <strong>DELETE</strong> to confirm</label>
                             <input type="text" id="deleteConfirmInput" autocomplete="off" spellcheck="false">
+                            <label class="f-label" for="deletePassword" style="margin-top:0.9rem">Your password</label>
+                            <input type="password" id="deletePassword" autocomplete="current-password">
                             <div class="actions"><button class="btn-solid-danger" id="deleteBtn" data-click="deleteAccount" disabled>Delete my account</button><div class="callout error" id="deleteMsg" role="alert" hidden></div></div>
                         </div>
                     </section>

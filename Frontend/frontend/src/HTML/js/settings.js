@@ -5,10 +5,9 @@
  * Needs: actions.js, shell.js, ui.js.
  */
 
-function logout() { localStorage.removeItem('token'); window.location.href = '/login'; }
 
 const $ = (id) => document.getElementById(id);
-const SECTIONS = ['profile', 'playbook', 'account', 'notifications', 'preferences', 'subscription', 'danger'];
+const SECTIONS = ['profile', 'playbook', 'account', 'preferences', 'subscription', 'danger'];
 const CURRENCY = { usd: '$', eur: '€', gbp: '£', jpy: '¥' };
 
 /* ── Sections ──────────────────────────────────────────────────────────── */
@@ -46,6 +45,7 @@ async function loadUser() {
 
     $('profileName').value = user.name || '';
     $('profileEmail').value = user.email || '';
+    savedEmail = user.email || '';
     $('profileBio').value = user.bio || '';
     $('profileExperience').value = user.tradingExperience || 'beginner';
     $('profileAvatar').textContent = initials(user.name);
@@ -58,17 +58,12 @@ async function loadUser() {
     localStorage.setItem('currency', p.currency || 'usd');
     updateCurrencyPreview();
 
-    const n = user.notifications || {};
-    $('notifEmail').checked = n.email ?? true;
-    $('notifTradeReminders').checked = n.tradeReminders ?? true;
-    $('notifWeeklySummary').checked = n.weeklySummary ?? false;
-    $('notifGoalAchievements').checked = n.goalAchievements ?? true;
 
     const row = (k, v) => `<dt>${k}</dt><dd>${TN.esc(v)}</dd>`;
     $('accountInfo').innerHTML =
         row('Email', user.email || '—') +
         row('Member since', user.createdAt ? TN.date(user.createdAt, { month: 'long', day: 'numeric', year: 'numeric' }) : '—') +
-        row('Last login', user.lastLogin ? new Date(user.lastLogin).toLocaleString() : '—') +
+        row('Last login', user.lastLogin ? TN.date(user.lastLogin, { month: 'long', day: 'numeric', year: 'numeric' }) : '—') +
         row('Experience', TN.cap(user.tradingExperience || 'beginner'));
 }
 
@@ -82,6 +77,10 @@ Promise.all([TN.api('/api/trades'), TN.api('/api/goals')]).then(([t, g]) => {
 
 /* ── Profile ───────────────────────────────────────────────────────────── */
 
+// Changing the email needs the current password (the server checks it)
+let savedEmail = '';
+$('profileEmail').addEventListener('input', () => { $('emailPwRow').hidden = $('profileEmail').value.trim().toLowerCase() === savedEmail; });
+
 async function saveProfile() {
     const body = {
         name: $('profileName').value.trim(),
@@ -91,8 +90,15 @@ async function saveProfile() {
     };
     if (!body.name) { showMsg('profileMsg', 'Name can’t be empty.', false); $('profileName').focus(); return; }
     if (!/^\S+@\S+\.\S+$/.test(body.email)) { showMsg('profileMsg', 'Enter a valid email address.', false); $('profileEmail').focus(); return; }
+    if (!$('emailPwRow').hidden) {
+        body.currentPassword = $('profilePassword').value;
+        if (!body.currentPassword) { showMsg('profileMsg', 'Enter your current password to change your email.', false); $('profilePassword').focus(); return; }
+    }
     try {
-        await TN.api('/api/auth/profile', { method: 'PUT', body: JSON.stringify(body) });
+        const res = await TN.api('/api/auth/profile', { method: 'PUT', body: JSON.stringify(body) });
+        savedEmail = (res.user && res.user.email) || body.email.toLowerCase();
+        $('profileEmail').value = savedEmail;
+        $('profilePassword').value = ''; $('emailPwRow').hidden = true;
         $('profileAvatar').textContent = initials(body.name);
         $('whoName').textContent = body.name;
         document.querySelectorAll('.side-name').forEach((el) => { el.textContent = body.name; });
@@ -128,18 +134,7 @@ async function savePassword() {
     } catch (e) { showMsg('passwordMsg', e.message || 'Could not update the password.', false); }
 }
 
-/* ── Notifications + preferences ───────────────────────────────────────── */
-
-async function saveNotifications() {
-    const body = {
-        email: $('notifEmail').checked,
-        tradeReminders: $('notifTradeReminders').checked,
-        weeklySummary: $('notifWeeklySummary').checked,
-        goalAchievements: $('notifGoalAchievements').checked,
-    };
-    try { await TN.api('/api/auth/notifications', { method: 'PUT', body: JSON.stringify(body) }); showMsg('notifMsg', 'Saved.', true); }
-    catch (e) { showMsg('notifMsg', e.message || 'Could not save.', false); }
-}
+/* ── Preferences ─────────────────────────────────────────────────────────── */
 
 // Dark mode saves on its own (shell.js setTheme), separate from the Save preferences button
 const syncDark = () => { $('prefDark').checked = document.documentElement.dataset.theme === 'dark'; };
@@ -241,10 +236,12 @@ $('deleteConfirmInput').addEventListener('input', () => { $('deleteBtn').disable
 
 async function deleteAccount() {
     if ($('deleteConfirmInput').value.trim() !== 'DELETE') { showMsg('deleteMsg', 'Type DELETE to confirm.', false); return; }
+    const password = $('deletePassword').value;
+    if (!password) { showMsg('deleteMsg', 'Enter your password to confirm.', false); $('deletePassword').focus(); return; }
     const btn = $('deleteBtn');
     btn.disabled = true; btn.textContent = 'Deleting…';
     try {
-        await TN.api('/api/auth/account', { method: 'DELETE' });
+        await TN.api('/api/auth/account', { method: 'DELETE', body: JSON.stringify({ password }) });
         localStorage.clear();
         window.location.href = '/login';
     } catch (e) {

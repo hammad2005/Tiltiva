@@ -1,0 +1,48 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <link rel="icon" href="/favicon.svg" type="image/svg+xml">
+    <title>Page not found - Tiltiva</title>
+    <!-- 404.html — sent by server.js for any page that doesn't exist. No scripts. -->
+    <link rel="preconnect" href="https://fonts.googleapis.com">
+    <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+    <link href="https://fonts.googleapis.com/css2?family=DM+Mono:wght@400;500&family=DM+Sans:opsz,wght@9..40,400;9..40,500;9..40,600;9..40,700&display=swap" rel="stylesheet">
+    <link rel="stylesheet" href="/css/theme.css">
+    <link rel="stylesheet" href="/css/auth.css">
+    <style>
+        .nf { max-width: 34rem; min-height: calc(100vh - 8rem); margin: 0 auto; padding: 18vh 1.5rem 4rem; }
+        .nf .code { font-family: var(--mono); font-size: 0.8rem; color: var(--faint); }
+        .nf h1 { margin-top: 0.75rem; display: inline-block; transform-origin: 0 100%; transform: rotate(-4deg); animation: tip 0.9s cubic-bezier(0.34, 1.6, 0.64, 1) 0.25s both; }
+        @keyframes tip { from { transform: none; } to { transform: rotate(-4deg); } }   /* level, then it tips over */
+        @media (prefers-reduced-motion: reduce) { .nf h1 { animation: none; } }
+        .nf .links { display: flex; flex-wrap: wrap; gap: 0.75rem; margin-top: 2rem; }
+    </style>
+</head>
+<body>
+    <nav aria-label="Main">
+        <div class="wrap nav-inner">
+            <a href="/" class="logo">Tiltiva</a>
+            <div class="nav-auth"><a href="/login" class="link-quiet" style="color:var(--ink)">Log in</a></div>
+        </div>
+    </nav>
+
+    <main class="nf">
+        <p class="code">404 · page not found</p>
+        <h1>You've tilted off the map.</h1>
+        <p class="lede">This page doesn't exist. The link may be old, or there's a typo in the address.</p>
+        <div class="links">
+            <a href="/dashboard" class="btn">Get back to your journal<span class="arr" aria-hidden="true">→</span></a>
+            <a href="/" class="link-quiet" style="align-self:center">or go to the home page</a>
+        </div>
+    </main>
+
+    <footer>
+        <div class="wrap foot-inner">
+            <span>&copy; 2026 Tiltiva</span>
+            <div class="foot-links"><a href="/terms">Terms</a><a href="/privacy">Privacy</a></div>
+        </div>
+    </footer>
+</body>
+</html>

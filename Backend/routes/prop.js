@@ -14,7 +14,9 @@
 const express     = require('express');
 const router      = express.Router();
 const PropAccount = require('../models/PropAccount');
+const Trade       = require('../models/Trade');
 const { protect } = require('../middleware/auth');
+const { friendly } = require('../utils/errors');
 
 router.use(protect);
 
@@ -25,7 +27,7 @@ const pick = (body) => Object.fromEntries(EDITABLE.filter((k) => body[k] !== und
 // 400 for bad input and malformed ids, 500 for anything else
 function fail(res, e, what) {
   if (e.name === 'CastError' && /_id$/.test(e.path)) return res.status(404).json({ message: 'Not found' });
-  if (e.name === 'ValidationError' || e.name === 'CastError') return res.status(400).json({ message: e.message });
+  if (e.name === 'ValidationError' || e.name === 'CastError') return res.status(400).json({ message: friendly(e, 'Check the fields and try again.') });
   console.error(`Prop ${what} error:`, e);
   res.status(500).json({ message: `Error ${what}` });
 }
@@ -38,6 +40,7 @@ router.get('/', async (req, res) => {
 
 router.post('/', async (req, res) => {
   try {
+    if (await PropAccount.countDocuments({ user: req.user._id }) >= 200) return res.status(400).json({ message: 'You can track up to 200 prop accounts.' });
     const account = await PropAccount.create({ ...pick(req.body), user: req.user._id });
     res.status(201).json({ success: true, account });
   } catch (e) { fail(res, e, 'creating account'); }
@@ -55,6 +58,7 @@ router.delete('/:id', async (req, res) => {
   try {
     const gone = await PropAccount.findOneAndDelete({ _id: req.params.id, user: req.user._id });
     if (!gone) return res.status(404).json({ message: 'Account not found' });
+    await Trade.updateMany({ user: req.user._id, propAccount: gone._id }, { propAccount: null });   // the trades stay, unlinked
     res.json({ success: true });
   } catch (e) { fail(res, e, 'deleting account'); }
 });

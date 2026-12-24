@@ -9,6 +9,10 @@
  *     Settings, saves it to the account and fires a 'themechange' event on document
  * Load after actions.js (the Log out item uses data-click="logout") and before the page script.
  */
+
+// The sidebar's Log out item (data-click="logout"), shared by every app page
+function logout() { localStorage.removeItem('token'); window.location.href = '/login'; }
+
 (function () {
   const token = localStorage.getItem('token');
   if (!token) { window.location.replace('/login'); return; }
@@ -22,6 +26,7 @@
     review:    icon('<path d="M4 4h16v16H4z"/><path d="M8 9h8M8 13h5"/><path d="m14 17 1.5 1.5L19 15"/>'),
     goals:     icon('<circle cx="12" cy="12" r="9"/><circle cx="12" cy="12" r="5"/><circle cx="12" cy="12" r="1"/>'),
     prop:      icon('<rect x="3" y="7" width="18" height="13" rx="2"/><path d="M8 7V5a2 2 0 0 1 2-2h4a2 2 0 0 1 2 2v2M3 13h18"/>'),
+    simulator: icon('<path d="M3 20h18"/><path d="M4 16c3-1 4-7 7-7s3 4 5 4 3-6 4-8"/><circle cx="20" cy="5" r="1.2"/>'),
     reports:   icon('<path d="M14 3H6a1 1 0 0 0-1 1v16a1 1 0 0 0 1 1h12a1 1 0 0 0 1-1V8z"/><path d="M14 3v5h5M9 13h6M9 17h6"/>'),
     settings:  icon('<circle cx="12" cy="12" r="3"/><path d="M12 2v3M12 19v3M4.9 4.9 7 7M17 17l2.1 2.1M2 12h3M19 12h3M4.9 19.1 7 17M17 7l2.1-2.1"/>'),
     logout:    icon('<path d="M9 21H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h4M16 17l5-5-5-5M21 12H9"/>'),
@@ -38,6 +43,7 @@
     ['review', '/review', 'Weekly review'],
     ['goals', '/goals', 'Goals'],
     ['prop', '/prop', 'Prop firms'],
+    ['simulator', '/simulator', 'Simulator'],
     ['reports', '/reports', 'Reports'],
   ];
 
@@ -63,7 +69,7 @@
   // Small screens: a top bar with a menu button opens the sidebar as a drawer
   const bar = document.createElement('div');
   bar.className = 'mobile-bar';
-  bar.innerHTML = `<button type="button" class="menu-btn" aria-controls="sidebar" aria-expanded="false" aria-label="Open menu">${ICONS.menu}</button><a href="/dashboard" class="logo">trade notion</a>`;
+  bar.innerHTML = `<button type="button" class="menu-btn" aria-controls="sidebar" aria-expanded="false" aria-label="Open menu">${ICONS.menu}</button><a href="/dashboard" class="logo">Tiltiva</a>`;
   document.body.prepend(bar);
   const scrim = document.createElement('div');
   scrim.className = 'scrim';
@@ -118,6 +124,14 @@
       if (!data || !data.user) return;
       document.getElementById('sideName').textContent = data.user.name;
       document.getElementById('sideAvatar').textContent = (data.user.name || '?').trim().charAt(0).toUpperCase();
+      // The demo account (for our own testing) is read-only: say so, and leave the viewer's theme alone
+      if (data.user.isDemo) {
+        const bar = document.createElement('div');
+        bar.className = 'demo-bar';
+        bar.innerHTML = '<span><b>You\'re looking at the demo.</b> Every number is made-up sample data, and changes are turned off.</span>';
+        document.querySelector('.main')?.prepend(bar);
+        return;
+      }
       // The account's choice wins, so dark mode follows you to other devices
       if (data.user.preferences) applyTheme(!!data.user.preferences.darkMode);
     })

@@ -4,7 +4,7 @@
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
     <link rel="icon" href="/favicon.svg" type="image/svg+xml">
-    <title>Trade - Trade Notion</title>
+    <title>Trade - Tiltiva</title>
 
     <!--
         trade.html — served at GET /trade/:id: one trade as an editable Notion-style page,
@@ -102,6 +102,8 @@
                     <section class="sec">
                         <h2 class="sec-h">Plan <small>optional · prices are for reference, P&amp;L stays what you type</small></h2>
                         <div class="props">
+                            <div class="prop" hidden><label class="prop-k" for="propAccount"><i>◫</i>Prop account</label>
+                                <select id="propAccount"><option value="">None</option></select></div>
                             <div class="prop"><label class="prop-k" for="marketCondition"><i>≈</i>Market</label>
                                 <select id="marketCondition"><option value="">Empty</option><option value="trending">Trending</option><option value="ranging">Ranging</option><option value="volatile">Volatile</option><option value="calm">Calm</option></select></div>
                             <div class="prop"><label class="prop-k" for="entryPrice"><i>→</i>Entry → exit</label>

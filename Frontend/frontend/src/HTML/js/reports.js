@@ -5,7 +5,6 @@
  * Downloads made this session are kept in sessionStorage for re-download.
  */
 
-function logout() { localStorage.removeItem('token'); window.location.href = '/login'; }
 
 const $ = (id) => document.getElementById(id);
 const pl = (t) => t.profitLoss || 0;

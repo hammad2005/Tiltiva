@@ -5,7 +5,6 @@
  * Charts use the vendored Chart.js; tables get hover "peeks" via TN.peek (ui.js).
  */
 
-function logout() { localStorage.removeItem('token'); window.location.href = '/login'; }
 
 const $ = (id) => document.getElementById(id);
 const { esc, money, plClass } = TN;

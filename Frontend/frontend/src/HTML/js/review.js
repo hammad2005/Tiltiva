@@ -8,7 +8,6 @@
  * Needs: actions.js, shell.js, ui.js.
  */
 
-function logout() { localStorage.removeItem('token'); window.location.href = '/login'; }
 
 const $ = (id) => document.getElementById(id);
 const { esc, money, plClass } = TN;
@@ -69,7 +68,7 @@ function render() {
     const ws = weekStart, we = ws + 6 * DAY;
     const sameMonth = fmtDay(ws, { month: 'short' }) === fmtDay(we, { month: 'short' });
     $('title').textContent = `Week of ${fmtDay(ws, { month: 'short', day: 'numeric' })} – ${sameMonth ? fmtDay(we, { day: 'numeric' }) : fmtDay(we, { month: 'short', day: 'numeric' })}`;
-    document.title = `${$('title').textContent} - Trade Notion`;
+    document.title = `${$('title').textContent} - Tiltiva`;
     $('title').textContent += '.';
 
     const ts = inWeek(ws).sort((a, b) => dayKey(a).localeCompare(dayKey(b)));

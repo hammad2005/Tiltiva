@@ -5,7 +5,7 @@
  *
  * Safe to rerun: it wipes and rebuilds ONLY the demo account (its trades, chart images, goals, settings).
  * No other account is read or changed. Refuses to run against a non-local database
- * unless you pass --allow-remote, so a public site never gets a known-password account.
+ * unless you pass --allow-remote. The demo account is read-only (isDemo); it is for our own testing, not a public link.
  *
  * The data has patterns built in so every Analytics table has something to say:
  * ORB / Gap and go pay in trending markets, the fades pay in ranging ones, volatile days hurt,
@@ -28,8 +28,8 @@ const URI = process.env.MONGODB_URI;
 if (!URI) { console.error('MONGODB_URI is not set in Backend/.env'); process.exit(1); }
 const local = /^mongodb:\/\/(localhost|127\.0\.0\.1)[:/]/.test(URI);
 if (!local && !process.argv.includes('--allow-remote')) {
-  console.error('MONGODB_URI is not a local database. The demo account has a public password,');
-  console.error('so it is not created on a remote database unless you pass --allow-remote.');
+  console.error('MONGODB_URI is not a local database. This script deletes and rebuilds the demo account,');
+  console.error('so it only runs on a remote database if you pass --allow-remote.');
   process.exit(1);
 }
 
@@ -52,7 +52,7 @@ const SYMBOLS = {
   EURUSD: { price: 1.0840, stop: [0.0010, 0.0025], pv: 100000, dp: 5, unit: 0.1 },
   GBPUSD: { price: 1.2710, stop: [0.0012, 0.0030], pv: 100000, dp: 5, unit: 0.1 },
 };
-const SYMBOL_WEIGHTS = [['NQ', 5], ['ES', 3], ['AAPL', 2], ['TSLA', 2], ['NVDA', 2], ['SPY', 1], ['EURUSD', 2], ['GBPUSD', 2]];
+const SYMBOL_WEIGHTS = [['NQ', 6], ['ES', 3], ['AAPL', 2], ['TSLA', 2], ['NVDA', 2], ['SPY', 1], ['EURUSD', 2], ['GBPUSD', 2]];
 
 const SETUPS = ['ORB breakout', 'Pullback', 'VWAP fade', 'Gap and go', 'Range fade'];
 // Win-chance edge of each setup in each market condition
@@ -212,8 +212,8 @@ function buildProp(userId) {
   const acc = (firm, label, size, kind, stage, status, start, entries) =>
     ({ user: userId, firm, label, size, kind, stage, status, startDate: ago(start), entries: entries.map(([type, amount, days, note]) => ({ type, amount, date: ago(days), note })) });
   return [
-    acc('Summit Futures', '50K eval #1', 50000, 'futures', 'evaluation', 'failed', 118, [['fee', 167, 118], ['reset', 85, 104, 'Hit trailing drawdown on a Friday'], ['data', 39, 90]]),
-    acc('Summit Futures', '50K eval #2', 50000, 'futures', 'funded', 'active', 88, [['fee', 167, 88], ['activation', 130, 62], ['data', 39, 60], ['payout', 1450, 31, 'First payout'], ['data', 39, 30], ['payout', 1900, 9]]),
+    acc('Summit Futures', '50K eval #1', 50000, 'futures', 'evaluation', 'failed', 130, [['fee', 167, 130], ['reset', 85, 116, 'Hit trailing drawdown on a Friday'], ['data', 39, 104]]),
+    acc('Summit Futures', '50K eval #2', 50000, 'futures', 'funded', 'active', 104, [['fee', 167, 104], ['activation', 130, 62], ['data', 39, 60], ['payout', 1450, 31, 'First payout'], ['data', 39, 30], ['payout', 1900, 9]]),
     acc('Summit Futures', '100K eval', 100000, 'futures', 'evaluation', 'failed', 70, [['fee', 297, 70]]),
     acc('Meridian Capital', '50K two-step', 50000, 'cfd', 'funded', 'active', 75, [['fee', 345, 75], ['payout', 980, 14, 'Refunded fee included']]),
     acc('Meridian Capital', '100K two-step', 100000, 'cfd', 'evaluation', 'active', 12, [['fee', 540, 12]]),
@@ -228,12 +228,17 @@ function buildProp(userId) {
       await Promise.all([Trade.deleteMany({ user: old._id }), Goal.deleteMany({ user: old._id }), UserSettings.deleteMany({ user: old._id }), Screenshot.deleteMany({ user: old._id }), PropAccount.deleteMany({ user: old._id })]);
       await User.deleteOne({ _id: old._id });
     }
-    const user = await User.create({ name: 'Demo Trader', email: EMAIL, password: PASSWORD, tradingExperience: 'intermediate', bio: 'Index futures and FX, mostly the New York open.' });
+    const user = await User.create({ name: 'Demo Trader', email: EMAIL, password: PASSWORD, isDemo: true, tradingExperience: 'intermediate', bio: 'Index futures and FX, mostly the New York open.' });
 
     const trades = buildTrades(user._id);
     await Trade.insertMany(trades);
     await Goal.insertMany(buildGoals(user._id, trades));
-    await PropAccount.insertMany(buildProp(user._id));
+    const accounts = await PropAccount.insertMany(buildProp(user._id));
+    // The funded futures account holds the NQ and ES trades since it started, and the
+    // CFD account the FX ones, so the simulator can replay one account
+    const futures = accounts.find((x) => x.label === '50K eval #2'), cfd = accounts.find((x) => x.label === '50K two-step');
+    await Trade.updateMany({ user: user._id, symbol: { $in: ['NQ', 'ES'] }, date: { $gte: futures.startDate } }, { propAccount: futures._id });
+    await Trade.updateMany({ user: user._id, symbol: { $in: ['EURUSD', 'GBPUSD'] }, date: { $gte: cfd.startDate } }, { propAccount: cfd._id });
     await UserSettings.create({ user: user._id, customModels: SETUPS, customMistakeTags: Object.keys(WRONG).filter(Boolean), rules: Object.keys(RULES) });
 
     const total = round(trades.reduce((s, t) => s + t.profitLoss, 0), 2);

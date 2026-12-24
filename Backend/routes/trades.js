@@ -28,6 +28,15 @@ const router    = express.Router();
 const Trade     = require('../models/Trade');
 const Screenshot = require('../models/Screenshot');
 const { protect } = require('../middleware/auth');
+const { friendly } = require('../utils/errors');
+const mongoose  = require('mongoose');
+const PropAccount = require('../models/PropAccount');
+
+// A trade may name one of the user's own prop accounts, never someone else's
+const ownsProp = async (id, user) => mongoose.isValidObjectId(id) && !!(await PropAccount.exists({ _id: id, user }));
+const PROP_NOT_FOUND = { message: 'That prop account wasn\'t found. Pick another or leave it blank.' };
+
+const MAX_TRADES = 10000;   // per user
 
 // Apply the JWT authentication check to EVERY route in this file.
 // Any request without a valid Bearer token will receive a 401 before reaching a handler.
@@ -109,7 +118,7 @@ router.get('/stats/overview', async (req, res) => {
     });
   } catch (error) {
     console.error('Error fetching stats:', error);
-    res.status(500).json({ message: 'Error fetching stats', error: error.message });
+    res.status(500).json({ message: 'Error fetching stats' });
   }
 });
 
@@ -172,7 +181,7 @@ router.get('/', async (req, res) => {
     res.json({ success: true, count: trades.length, trades });
   } catch (error) {
     console.error('Error fetching trades:', error);
-    res.status(500).json({ message: 'Error fetching trades', error: error.message });
+    res.status(500).json({ message: 'Error fetching trades' });
   }
 });
 
@@ -344,14 +353,20 @@ router.post('/', async (req, res) => {
       brokenRules:     strList(notes.brokenRules),
       whatWentRight:   notes.whatWentRight  || null,
       whatWentWrongI:  notes.whatWentWrong  || null,
+      propAccount:     req.body.propAccount || null,
     };
+    if (tradeData.propAccount && !(await ownsProp(tradeData.propAccount, req.user._id))) return res.status(400).json(PROP_NOT_FOUND);
 
+    // Cap per account, so one user can't fill the database
+    if (await Trade.countDocuments({ user: req.user._id }) >= MAX_TRADES) {
+      return res.status(400).json({ message: `You've reached the limit of ${MAX_TRADES.toLocaleString('en-US')} trades.` });
+    }
     const trade = await Trade.create(tradeData);
 
     res.status(201).json({ success: true, trade });
   } catch (error) {
     console.error('Error creating trade:', error);
-    res.status(400).json({ message: error.message || 'Error creating trade' });
+    res.status(error.name === 'ValidationError' ? 400 : 500).json({ message: friendly(error, 'Could not save the trade. Check the fields and try again.') });
   }
 });
 
@@ -363,8 +378,8 @@ router.post('/', async (req, res) => {
  * the filter — this means a user cannot edit another user's trade even if they
  * know its ID (the document simply won't be found and a 404 is returned).
  *
- * runValidators: false — skips Mongoose schema validation on update because
- * partial updates (only changing a few fields) would fail required-field checks.
+ * runValidators: true — the same limits as creating a trade (no huge numbers, no dates
+ * before 1990 or in the future). Only the fields being changed are checked.
  *
  * Only fields present in the request body are applied; undefined fields are
  * skipped using spread conditionals (...(field !== undefined && { ... })).
@@ -415,13 +430,15 @@ router.put('/:id', async (req, res) => {
       ...(notes.brokenRules     !== undefined && { brokenRules:    strList(notes.brokenRules) }),
       ...(notes.whatWentRight   !== undefined && { whatWentRight:  notes.whatWentRight  || null }),
       ...(notes.whatWentWrong   !== undefined && { whatWentWrongI: notes.whatWentWrong  || null }),
+      ...(req.body.propAccount  !== undefined && { propAccount:    req.body.propAccount || null }),
     };
+    if (update.propAccount && !(await ownsProp(update.propAccount, req.user._id))) return res.status(400).json(PROP_NOT_FOUND);
 
     // The user filter ensures ownership — a user can only update their own trades
     const trade = await Trade.findOneAndUpdate(
       { _id: req.params.id, user: req.user._id },
       update,
-      { new: true, runValidators: false }
+      { new: true, runValidators: true }
     );
 
     if (!trade) return res.status(404).json({ message: 'Trade not found' });
@@ -429,7 +446,8 @@ router.put('/:id', async (req, res) => {
     res.json({ success: true, trade });
   } catch (error) {
     console.error('Error updating trade:', error);
-    res.status(500).json({ message: 'Error updating trade', error: error.message });
+    if (error.name === 'ValidationError' || error.name === 'CastError') return res.status(400).json({ message: friendly(error, 'Could not save the trade. Check the fields and try again.') });
+    res.status(500).json({ message: 'Error updating trade' });
   }
 });
 
@@ -453,7 +471,7 @@ router.delete('/all', async (req, res) => {
     res.json({ success: true, deleted: result.deletedCount });
   } catch (error) {
     console.error('Error deleting all trades:', error);
-    res.status(500).json({ message: 'Error deleting trades', error: error.message });
+    res.status(500).json({ message: 'Error deleting trades' });
   }
 });
 
@@ -481,7 +499,7 @@ router.delete('/:id', async (req, res) => {
     res.json({ success: true, message: 'Trade deleted' });
   } catch (error) {
     console.error('Error deleting trade:', error);
-    res.status(500).json({ message: 'Error deleting trade', error: error.message });
+    res.status(500).json({ message: 'Error deleting trade' });
   }
 });
 

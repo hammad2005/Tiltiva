@@ -1,5 +1,5 @@
 /**
- * models/User.js — Mongoose schema and model for a Trade Notion user
+ * models/User.js — Mongoose schema and model for a Tiltiva user
  *
  * Defines every field stored for a user account, plus:
  *   - A pre-save hook that automatically bcrypt-hashes the password
@@ -36,7 +36,10 @@ const userSchema = new mongoose.Schema({
     unique: true,
     lowercase: true,
     trim: true,
-    match: [/^\w+([\.-]?\w+)*@\w+([\.-]?\w+)*(\.\w{2,})+$/, 'Please provide a valid email']
+    maxlength: 254,
+    // No regex: the old nested pattern could backtrack for minutes on a crafted address and
+    // freeze the server. Routes check the format with express-validator; this is a cheap backstop.
+    validate: { validator: (v) => { const at = v.indexOf('@'); return at > 0 && at === v.lastIndexOf('@') && v.indexOf('.', at) > at + 1 && !/\s/.test(v); }, message: 'Please provide a valid email' }
   },
 
   // The bcrypt hash of the user's password.
@@ -56,6 +59,15 @@ const userSchema = new mongoose.Schema({
   resetPasswordExpires: { type: Date,   select: false },
   // Goes up by one on every password change; a JWT with an older number is refused
   tokenVersion:         { type: Number, default: 0 },
+
+  // New sign-ups confirm their email before they can log in. Accounts made before this
+  // field existed have no value and count as confirmed (only `false` blocks login).
+  emailVerified:        { type: Boolean },
+  verifyEmailHash:      { type: String, select: false },
+  verifyEmailExpires:   { type: Date,   select: false },
+
+  // The public demo account: anyone can log in, nobody can change anything (middleware/auth.js)
+  isDemo:               { type: Boolean, default: false },
 
 
   // ── Trading profile ─────────────────────────────────────────────────────────
@@ -197,6 +209,8 @@ userSchema.methods.comparePassword = async function(candidatePassword) {
 userSchema.methods.toJSON = function() {
   const obj = this.toObject();
   delete obj.password;
+  delete obj.resetPasswordHash;
+  delete obj.verifyEmailHash;
   return obj;
 };
 

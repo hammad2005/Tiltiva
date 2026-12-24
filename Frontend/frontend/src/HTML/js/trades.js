@@ -6,7 +6,6 @@
  * Needs: actions.js (data-click), shell.js (sidebar + auth guard), ui.js (TN helpers).
  */
 
-function logout() { localStorage.removeItem('token'); window.location.href = '/login'; }
 
 const $ = (id) => document.getElementById(id);
 const { esc, money, plClass } = TN;

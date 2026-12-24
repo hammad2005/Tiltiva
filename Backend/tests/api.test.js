@@ -3,7 +3,7 @@
  *
  * Run:  npm test          (needs Docker Mongo running on localhost:27017)
  *
- * Uses its own database, tradenotion_test, and drops it at the end, so it never
+ * Uses its own database, tiltiva_test, and drops it at the end, so it never
  * touches your journal. TEST_MONGODB_URI overrides the address; it must be local
  * and its database name must contain "test", or the run stops before connecting.
  */
@@ -12,21 +12,27 @@ const { test, before, after } = require('node:test');
 const assert = require('node:assert/strict');
 const mongoose = require('mongoose');
 
-const TEST_URI = process.env.TEST_MONGODB_URI || 'mongodb://127.0.0.1:27017/tradenotion_test';
+const TEST_URI = process.env.TEST_MONGODB_URI || 'mongodb://127.0.0.1:27017/tiltiva_test';
 if (!/^mongodb:\/\/(localhost|127\.0\.0\.1)[:/]/.test(TEST_URI) || !/\/[^/?]*test[^/?]*(\?|$)/.test(TEST_URI)) {
   throw new Error(`Refusing to run tests against ${TEST_URI}: use a local database whose name contains "test"`);
 }
 
+delete process.env.SIGNUPS_OPEN;   // open by default; one test closes them
+const crypto = require('node:crypto');
 const app = require('../server');
 const Screenshot = require('../models/Screenshot');
+const User = require('../models/User');
 
 let server, base;
 const users = {};   // name → { token, id }
 
-async function call(method, path, { token, body } = {}) {
+// Each request comes from its own made-up IP (the app trusts one proxy hop), so the
+// per-IP rate limits don't trip across the suite; pass ip to test a limit on purpose.
+const randomIp = () => `10.${(Math.random() * 255) | 0}.${(Math.random() * 255) | 0}.${(Math.random() * 255) | 0}`;
+async function call(method, path, { token, body, ip = randomIp() } = {}) {
   const res = await fetch(base + path, {
     method,
-    headers: { 'Content-Type': 'application/json', ...(token && { Authorization: `Bearer ${token}` }) },
+    headers: { 'Content-Type': 'application/json', 'X-Forwarded-For': ip, ...(token && { Authorization: `Bearer ${token}` }) },
     body: body === undefined ? undefined : typeof body === 'string' ? body : JSON.stringify(body),
   });
   const type = res.headers.get('content-type') || '';
@@ -48,12 +54,18 @@ before(async () => {
   await mongoose.connection.dropDatabase();
   server = app.listen(0);
   base = `http://127.0.0.1:${server.address().port}`;
-  for (const name of ['ana', 'ben']) {
-    const r = await call('POST', '/api/auth/register', { body: { name, email: `zz.${name}.test@example.studio`, password: 'password123', tradingExperience: 'beginner' } });
-    assert.equal(r.status, 201, JSON.stringify(r.body));
-    users[name] = { token: r.body.token, id: r.body.user.id };
-  }
+  for (const name of ['ana', 'ben']) users[name] = await signup(name, `zz.${name}.test@example.studio`);
 });
+
+// Sign up, confirm the email (as the emailed link would), log in
+async function signup(name, email, password = 'password123') {
+  const r = await call('POST', '/api/auth/register', { body: { name, email, password, tradingExperience: 'beginner' } });
+  assert.equal(r.status, 202, JSON.stringify(r.body));
+  await User.updateOne({ email }, { emailVerified: true });
+  const login = await call('POST', '/api/auth/login', { body: { email, password } });
+  assert.equal(login.status, 200, JSON.stringify(login.body));
+  return { token: login.body.token, id: login.body.user.id };
+}
 
 after(async () => {
   await mongoose.connection.dropDatabase();
@@ -251,8 +263,6 @@ test('goals ignore fields a client must not set', async () => {
 
 /* ── Passwords: forgot / reset / change ────────────────────────────────── */
 
-const crypto = require('node:crypto');
-const User = require('../models/User');
 
 test('forgot password answers the same whether or not the account exists', async () => {
   const unknown = await call('POST', '/api/auth/forgot-password', { body: { email: 'nobody.test@example.studio' } });
@@ -267,8 +277,7 @@ test('forgot password answers the same whether or not the account exists', async
 
 test('a reset link sets the password once, logs out old sessions, and expires', async () => {
   const email = 'zz.cy.test@example.studio';
-  const reg = await call('POST', '/api/auth/register', { body: { name: 'cy', email, password: 'password123' } });
-  const oldToken = reg.body.token;
+  const oldToken = (await signup('cy', email)).token;
   const token = crypto.randomBytes(32).toString('hex');
   const arm = (expires) => User.updateOne({ email }, { resetPasswordHash: crypto.createHash('sha256').update(token).digest('hex'), resetPasswordExpires: expires });
 
@@ -340,4 +349,133 @@ test('prop accounts: bad input is a 400, bad ids a 404', async () => {
   const r = await a.del(`/api/prop/${acc._id}/entries/${withEntry.entries[0]._id}`);
   assert.equal(r.status, 200);
   assert.equal(r.body.account.entries.length, 0);
+});
+
+/* ── Launch hardening ──────────────────────────────────────────────────── */
+
+test('sign-ups are refused on the server when closed', async () => {
+  process.env.SIGNUPS_OPEN = 'false';
+  try {
+    const r = await call('POST', '/api/auth/register', { body: { name: 'x', email: 'zz.closed.test@example.com', password: 'password123' } });
+    assert.equal(r.status, 403);
+    assert.equal((await call('GET', '/api/auth/config')).body.signupsOpen, false);
+    assert.equal(await User.countDocuments({ email: 'zz.closed.test@example.com' }), 0);
+  } finally { delete process.env.SIGNUPS_OPEN; }
+});
+
+test('sign-up gives the same answer for a taken email, and new accounts must confirm first', async () => {
+  const taken = await call('POST', '/api/auth/register', { body: { name: 'x', email: 'zz.ana.test@example.studio', password: 'whatever123' } });
+  const fresh = await call('POST', '/api/auth/register', { body: { name: 'dee', email: 'zz.dee.test@example.com', password: 'password123' } });
+  assert.equal(taken.status, 202);
+  assert.equal(fresh.status, 202);
+  assert.deepEqual(taken.body, fresh.body);
+  assert.equal(await User.countDocuments({ email: 'zz.ana.test@example.studio' }), 1);   // no second account
+
+  // right password, unconfirmed: no token, and a new link replaces the old one
+  const before = (await User.findOne({ email: 'zz.dee.test@example.com' }).select('+verifyEmailHash')).verifyEmailHash;
+  const login = await call('POST', '/api/auth/login', { body: { email: 'zz.dee.test@example.com', password: 'password123' } });
+  assert.equal(login.status, 403);
+  assert.equal(login.body.token, undefined);
+  const dee = await User.findOne({ email: 'zz.dee.test@example.com' }).select('+verifyEmailHash');
+  assert.notEqual(dee.verifyEmailHash, before);
+
+  // the emailed link confirms and logs in, once
+  const token = crypto.randomBytes(32).toString('hex');
+  await User.updateOne({ _id: dee._id }, { verifyEmailHash: crypto.createHash('sha256').update(token).digest('hex'), verifyEmailExpires: Date.now() + 60_000 });
+  const ok = await call('POST', '/api/auth/verify-email', { body: { token } });
+  assert.equal(ok.status, 200);
+  assert.equal((await call('GET', '/api/trades', { token: ok.body.token })).status, 200);
+  assert.equal((await call('POST', '/api/auth/verify-email', { body: { token } })).status, 400);
+});
+
+test('a crafted email that froze the old check is handled at once', async () => {
+  const evil = `${'a'.repeat(5000)}@${'a.'.repeat(5000)}!`;
+  const t = Date.now();
+  const r = await call('POST', '/api/auth/register', { body: { name: 'x', email: evil, password: 'password123' } });
+  assert.equal(r.status, 400);
+  assert.ok(Date.now() - t < 2000, `took ${Date.now() - t} ms`);
+});
+
+test('five wrong passwords lock that email, even from different IPs', async () => {
+  const email = 'zz.lock.test@example.com';
+  await signup('lock', email);
+  for (let i = 0; i < 5; i++) assert.equal((await call('POST', '/api/auth/login', { body: { email, password: `wrong-${i}-pass` } })).status, 401);
+  assert.equal((await call('POST', '/api/auth/login', { body: { email, password: 'password123' } })).status, 429);
+  // an email with no account locks the same way, so the lock reveals nothing
+  for (let i = 0; i < 5; i++) await call('POST', '/api/auth/login', { body: { email: 'zz.nobody2.test@example.com', password: `wrong-${i}-pass` } });
+  assert.equal((await call('POST', '/api/auth/login', { body: { email: 'zz.nobody2.test@example.com', password: 'x-password' } })).status, 429);
+});
+
+test('changing email and deleting the account need the current password', async () => {
+  const me = await signup('eve', 'zz.eve.test@example.com');
+  const put = (body) => call('PUT', '/api/auth/profile', { token: me.token, body });
+  assert.equal((await put({ name: 'Eve' })).status, 200);                                   // no password needed
+  assert.equal((await put({ email: 'zz.eve2.test@example.com' })).status, 400);
+  assert.equal((await put({ email: 'zz.eve2.test@example.com', currentPassword: 'nope-nope' })).status, 400);
+  assert.equal((await put({ email: 'zz.ana.test@example.studio', currentPassword: 'password123' })).status, 400);   // taken
+  const ok = await put({ email: 'zz.eve2.test@example.com', currentPassword: 'password123' });
+  assert.equal(ok.status, 200);
+  assert.equal(ok.body.user.email, 'zz.eve2.test@example.com');
+
+  assert.equal((await call('DELETE', '/api/auth/account', { token: me.token })).status, 400);
+  assert.equal((await call('DELETE', '/api/auth/account', { token: me.token, body: { password: 'wrong-one' } })).status, 400);
+  assert.equal((await call('DELETE', '/api/auth/account', { token: me.token, body: { password: 'password123' } })).status, 200);
+  assert.equal(await User.countDocuments({ email: 'zz.eve2.test@example.com' }), 0);
+});
+
+test('the demo account can read but not change anything', async () => {
+  const demo = await signup('demo', 'zz.demo.test@example.com');
+  await User.updateOne({ email: 'zz.demo.test@example.com' }, { isDemo: true });
+  assert.equal((await call('GET', '/api/trades', { token: demo.token })).status, 200);
+  for (const [m, p, body] of [['POST', '/api/trades', { symbol: 'NQ', profitLoss: 1, date: '2026-12-01' }], ['PUT', '/api/auth/password', { currentPassword: 'password123', newPassword: 'hijacked-1' }], ['DELETE', '/api/auth/account', { password: 'password123' }], ['PUT', '/api/auth/preferences', { darkMode: true }], ['POST', '/api/prop', { firm: 'x' }]]) {
+    const r = await call(m, p, { token: demo.token, body });
+    assert.equal(r.status, 403, `${m} ${p}`);
+    assert.equal(r.body.demo, true);
+  }
+  assert.equal((await call('POST', '/api/auth/login', { body: { email: 'zz.demo.test@example.com', password: 'password123' } })).status, 200);   // still logs in
+  assert.deepEqual((await call('GET', '/api/auth/config')).body, { signupsOpen: true });
+  assert.equal((await call('POST', '/api/auth/demo')).status, 404);   // no one-click demo: it's for our own testing
+});
+
+test('unknown pages get a 404: JSON for the API, a page for the rest', async () => {
+  const api = await call('GET', '/api/nope');
+  assert.equal(api.status, 404);
+  assert.ok(api.body.message);
+  const page = await call('GET', '/no-such-page');
+  assert.equal(page.status, 404);
+  assert.match(page.body.toString(), /page not found/);
+});
+
+test('trades reject huge numbers and silly dates, on create and on edit', async () => {
+  const a = as('ana');
+  assert.equal((await a.post('/api/trades', { symbol: 'NQ', date: '2026-12-01', profitLoss: 1e12 })).status, 400);
+  assert.equal((await a.post('/api/trades', { symbol: 'NQ', date: '1970-01-01', profitLoss: 10 })).status, 400);
+  assert.equal((await a.post('/api/trades', { symbol: 'NQ', date: '2099-01-01', profitLoss: 10 })).status, 400);
+  const bad = await a.post('/api/trades', { symbol: 'NQ', date: '2026-12-01', profitLoss: 10, entryPrice: 5e9 });
+  assert.equal(bad.status, 400);
+  assert.match(bad.body.message, /too large/);
+  assert.doesNotMatch(bad.body.message, /Path|`/);
+  const t = await newTrade('ana');
+  assert.equal((await a.put(`/api/trades/${t._id}`, { profitLoss: 1e12 })).status, 400);
+  const future = await a.put(`/api/trades/${t._id}`, { date: '2099-01-01' });
+  assert.equal(future.status, 400);
+  assert.match(future.body.message, /between 1990 and today/);
+  const after = (await a.get('/api/trades')).body.trades.find((x) => x._id === t._id);
+  assert.equal(after.profitLoss, 100);
+});
+
+test('a trade can be linked to your own prop account only, and deleting the account unlinks it', async () => {
+  const a = as('ana'), ben = as('ben');
+  const acc = (await a.post('/api/prop', { firm: 'Link Futures', size: 50000, kind: 'futures' })).body.account;
+  const bens = (await ben.post('/api/prop', { firm: 'Not yours' })).body.account;
+  let r = await a.post('/api/trades', { symbol: 'NQ', profitLoss: 120, date: '2026-12-02', propAccount: acc._id });
+  assert.equal(r.status, 201, JSON.stringify(r.body));
+  const id = r.body.trade._id;
+  assert.equal(r.body.trade.propAccount, acc._id);
+  assert.equal((await a.post('/api/trades', { symbol: 'NQ', profitLoss: 1, date: '2026-12-02', propAccount: bens._id })).status, 400);
+  assert.equal((await a.put(`/api/trades/${id}`, { propAccount: bens._id })).status, 400);
+  assert.equal((await a.put(`/api/trades/${id}`, { propAccount: 'not-an-id' })).status, 400);
+  assert.equal((await a.del(`/api/prop/${acc._id}`)).status, 200);
+  const after = (await a.get('/api/trades')).body.trades.find((t) => t._id === id);
+  assert.equal(after.propAccount, null);
 });

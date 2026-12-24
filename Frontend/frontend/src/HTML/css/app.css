@@ -263,3 +263,8 @@ button:disabled { opacity: 0.55; cursor: not-allowed; }
 :root[data-theme="dark"] .tip, :root[data-theme="dark"] .peek, :root[data-theme="dark"] .toast { box-shadow: 0 0 0 1px #4a4a4a, 0 8px 24px rgba(0, 0, 0, 0.5); }
 :root[data-theme="dark"] .card, :root[data-theme="dark"] .modal { box-shadow: none; }
 :root[data-theme="dark"] .modal { border: 1px solid var(--line); }
+
+/* Demo account banner (shell.js) */
+.demo-bar { margin-bottom: 1.5rem; border-radius: 6px; display: flex; flex-wrap: wrap; justify-content: space-between; align-items: center; gap: 0.4rem 1rem; padding: 0.6rem 1.25rem; background: var(--sunken); border: 1px solid var(--line); font-size: 0.85rem; color: var(--muted); }
+.demo-bar b { color: var(--ink); font-weight: 600; }
+.demo-bar a { color: var(--ink); font-weight: 500; text-underline-offset: 3px; }

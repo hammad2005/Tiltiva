@@ -172,25 +172,6 @@ footer { border-top: 1px solid var(--line); padding: 1.25rem 0; }
    ════════════════════════════════════════════════════════════════════════ */
 
 /* Password strength: four segments fill as rules are met; the rule list ticks live */
-.strength { display: grid; grid-template-columns: repeat(4, 1fr); gap: 4px; margin-top: 0.55rem; }
-.strength i { height: 4px; border-radius: 2px; background: var(--line); transition: background 0.2s; }
-.strength[data-score="1"] i:nth-child(-n+1),
-.strength[data-score="2"] i:nth-child(-n+2) { background: #e08b7c; }
-.strength[data-score="3"] i:nth-child(-n+3) { background: #dfab01; }
-.strength[data-score="4"] i { background: #6aa77f; }
-.rules { list-style: none; display: grid; grid-template-columns: 1fr 1fr; gap: 0.2rem 1rem; margin-top: 0.55rem; font-size: 0.8rem; color: var(--muted); }
-.rules li { display: flex; align-items: center; gap: 0.4rem; transition: color 0.15s; }
-.rules li::before {
-    content: '';
-    width: 0.8rem; height: 0.8rem;
-    border-radius: 50%;
-    border: 1.5px solid #cfcdc9;
-    flex: none;
-    transition: background 0.15s, border-color 0.15s;
-}
-.rules li.ok { color: var(--ink); }
-.rules li.ok::before { background: var(--win) url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 12 12'%3E%3Cpath d='M3 6.2l2 2 4-4.4' fill='none' stroke='white' stroke-width='1.6' stroke-linecap='round' stroke-linejoin='round'/%3E%3C/svg%3E") center / 100% no-repeat; border-color: var(--win); }
-.rules .req { font-family: var(--mono); font-size: 0.7rem; color: var(--faint); }
 .hint.ok { color: var(--win); }
 
 /* Experience: one choice, shown as Notion-style select options */

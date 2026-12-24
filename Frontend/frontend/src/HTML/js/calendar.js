@@ -4,7 +4,6 @@
  * total column, month stats, and a hover peek listing the day's trades (TN.peek, ui.js).
  */
 
-function logout() { localStorage.removeItem('token'); window.location.href = '/login'; }
 
 const $ = (id) => document.getElementById(id);
 const { esc, money, plClass } = TN;

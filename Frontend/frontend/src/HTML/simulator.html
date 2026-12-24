@@ -1,0 +1,120 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <link rel="icon" href="/favicon.svg" type="image/svg+xml">
+    <title>Simulator - Tiltiva</title>
+
+    <!--
+        simulator.html — served at GET /simulator: would your trading pass a prop challenge?
+        Replays the user's own trading days (all trades, or one prop account's) against a
+        target, drawdown type, daily limit and time limit, 2,000 times per risk size.
+        Engine: /js/sim-engine.js. Page logic: /js/simulator.js.
+    -->
+
+    <link rel="preconnect" href="https://fonts.googleapis.com">
+    <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+    <link href="https://fonts.googleapis.com/css2?family=DM+Mono:wght@400;500&family=DM+Sans:opsz,wght@9..40,400;9..40,500;9..40,600;9..40,700&display=swap" rel="stylesheet">
+    <script src="/js/theme-init.js"></script>
+    <link rel="stylesheet" href="/css/theme.css">
+    <link rel="stylesheet" href="/css/app.css">
+    <style>
+        .sim-form { grid-template-columns: repeat(3, minmax(0, 1fr)); }
+        .sim-form .f-help { margin-top: 0.3rem; }
+        .outcome { display: flex; height: 10px; border-radius: 5px; overflow: hidden; background: var(--sunken); margin: 0 1.25rem 1.25rem; }
+        .outcome i { display: block; height: 100%; transition: width 0.25s ease; }
+        .o-pass { background: var(--win); } .o-blown { background: var(--loss); } .o-out { background: var(--faint); }
+        .stats { margin-bottom: 1.5rem; }
+        .sweep td .mini { display: flex; height: 8px; width: 140px; border-radius: 4px; overflow: hidden; background: var(--sunken); }
+        .sweep td .mini i { display: block; height: 100%; }
+        .sweep tbody tr { cursor: pointer; }
+        .sweep tr.current td { background: var(--row); }
+        .best { margin-left: 0.4rem; }
+        .limits { color: var(--muted); font-size: 0.875rem; }
+        .limits li { margin: 0.35rem 0 0 1.1rem; }
+        .run-row { display: flex; flex-wrap: wrap; align-items: center; gap: 0.75rem 1.25rem; margin-top: 1.5rem; }
+        .stale-note { font-size: 0.85rem; color: var(--muted); }
+        #results { transition: opacity 0.2s; }
+        #results.stale { opacity: 0.4; }
+        .basis { color: var(--muted); font-size: 0.85rem; padding: 0 1.25rem 1.1rem; }
+        @media (max-width: 900px) { .sim-form { grid-template-columns: repeat(2, minmax(0, 1fr)); } }
+        @media (max-width: 560px) {
+            .sim-form { grid-template-columns: 1fr; }
+            .card-note { display: none; }
+            .sweep th:nth-child(2), .sweep td:nth-child(2), .sweep th:nth-child(6), .sweep td:nth-child(6) { display: none; }
+            .sweep .best { display: block; width: fit-content; margin: 0.2rem 0 0; }
+            .sweep th, .sweep td { padding-left: 0.45rem; padding-right: 0.45rem; }
+            .sweep th { white-space: normal; vertical-align: bottom; }
+            .sweep tr > :first-child { padding-left: 1rem; } .sweep tr > :last-child { padding-right: 1rem; }
+        }
+    </style>
+</head>
+<body class="app">
+
+    <aside class="sidebar" id="sidebar" data-page="simulator"></aside>
+
+    <main class="main">
+        <div class="page">
+            <header class="page-head">
+                <div>
+                    <div class="crumb">Simulator</div>
+                    <h1>Would you pass?</h1>
+                    <p class="sub">Your own trading days, replayed in a random order 2,000 times against a firm's rules.</p>
+                </div>
+            </header>
+
+            <section class="card" style="margin-bottom:1.5rem" aria-labelledby="h-rules">
+                <div class="card-head"><h2 class="card-title" id="h-rules">The challenge</h2><span class="card-note">nothing is saved</span></div>
+                <div class="card-body">
+                    <div class="form-grid sim-form" id="simForm">
+                        <div><label class="f-label" for="source">Trades to use</label><select id="source"><option value="">All trades</option></select>
+                            <p class="f-help" id="sourceHelp"></p></div>
+                        <div><label class="f-label" for="ddType">Drawdown</label>
+                            <select id="ddType">
+                                <option value="eod">Trailing, end of day (futures)</option>
+                                <option value="fixed">Fixed from the start (CFD)</option>
+                            </select>
+                            <p class="f-help">Changing it fills in typical numbers for that kind of firm.</p></div>
+                        <div><label class="f-label" for="size">Account size</label><input type="number" id="size" min="1000" max="10000000" step="1000" value="50000"></div>
+                        <div><label class="f-label" for="target">Profit target</label><input type="number" id="target" min="1" step="100"></div>
+                        <div><label class="f-label" for="maxDD">Max drawdown</label><input type="number" id="maxDD" min="1" step="100"></div>
+                        <div><label class="f-label" for="daily">Daily loss limit <span class="muted">(0 = none)</span></label><input type="number" id="daily" min="0" step="100"></div>
+                        <div><label class="f-label" for="days">Trading days allowed <span class="muted">(0 = no limit)</span></label><input type="number" id="days" min="0" max="250" step="1" value="30"></div>
+                        <div><label class="f-label" for="risk">Risk per trade</label><input type="number" id="risk" min="1" step="10">
+                            <p class="f-help" id="riskHelp"></p></div>
+                    </div>
+                    <div class="run-row">
+                        <button type="button" class="btn" id="runBtn">Run 2,000 simulations<span class="arr" aria-hidden="true">→</span></button>
+                        <span class="stale-note" id="staleNote" role="status" hidden>You changed the rules. Run it again to update the results.</span>
+                    </div>
+                    <div class="callout error" id="formMsg" role="alert" hidden style="margin-top:1rem"></div>
+                </div>
+            </section>
+
+            <div id="results"><div class="loading-line">Loading your trades…</div></div>
+
+            <section class="card" style="margin-top:1.5rem" aria-labelledby="h-limits">
+                <div class="card-head"><h2 class="card-title" id="h-limits">What it can and can't tell you</h2></div>
+                <div class="card-body limits">
+                    <p>It reshuffles days you have already traded. That makes it good for one question: is my risk per trade the right size for these rules? It is not a forecast.</p>
+                    <ul>
+                        <li>It needs at least 30 trades over 10 different days. More is better: a few lucky days in a small sample make every number look rosier.</li>
+                        <li>Each day is drawn on its own, so losing streaks that come from a market change, or from tilt, are under-counted.</li>
+                        <li>1R is your average loss. Every trade is resized so an average loss costs your chosen risk; your win rate and how big wins are compared with losses stay as they were.</li>
+                        <li>Drawdown and the daily limit are checked after each closed trade. Open losses inside a trade aren't in the journal, so a trade that dipped below the limit and came back counts as safe here.</li>
+                        <li>Breaking the daily loss limit fails the account here. Some firms only stop you for the day.</li>
+                        <li>Consistency rules, minimum trading days, news rules and payout rules aren't modelled.</li>
+                    </ul>
+                </div>
+            </section>
+        </div>
+    </main>
+
+    <script src="/js/actions.js"></script>
+    <script src="/js/shell.js"></script>
+    <script src="/js/ui.js"></script>
+    <script src="/js/sim-engine.js"></script>
+    <script src="/js/simulator.js"></script>
+</body>
+</html>

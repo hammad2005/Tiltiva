@@ -69,6 +69,11 @@ exports.protect = async (req, res, next) => {
         return res.status(401).json({ message: 'Your password was changed. Please log in again.' });
       }
 
+      // The demo account is read-only: it can look at everything and change nothing
+      if (req.user.isDemo && !['GET', 'HEAD', 'OPTIONS'].includes(req.method)) {
+        return res.status(403).json({ message: 'This is the demo account, so changes are turned off.', demo: true });
+      }
+
       // Authentication passed — let the route handler run.
       next();
     } catch (error) {

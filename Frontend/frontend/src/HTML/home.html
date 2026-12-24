@@ -4,23 +4,39 @@
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
     <link rel="icon" href="/favicon.svg" type="image/svg+xml">
-    <title>Trade Notion - Trading Journal & Analytics Platform</title>
-    <meta name="description" content="A trading journal that records the setup, session and state of mind behind every trade, and turns it into an equity curve, drawdown and the numbers that matter.">
+    <title>Tiltiva - A free trading journal for prop firm traders</title>
+    <meta name="description" content="A free trading journal for prop firm traders. Log the setup, session and state of mind behind every trade, track what your challenges cost against what they pay out, and see the numbers that matter.">
+
+    <!-- Link previews (iMessage, Discord, X, WhatsApp). The server fills in %APP_URL%. -->
+    <meta property="og:type" content="website">
+    <meta property="og:site_name" content="Tiltiva">
+    <meta property="og:title" content="Tiltiva - A free trading journal for prop firm traders">
+    <meta property="og:description" content="Log every trade with its setup and state of mind, track challenge fees against payouts, and see which version of you to trust.">
+    <meta property="og:url" content="%APP_URL%/">
+    <meta property="og:image" content="%APP_URL%/og.png">
+    <meta property="og:image:width" content="1200">
+    <meta property="og:image:height" content="630">
+    <meta property="og:image:alt" content="Tiltiva: know why you win, and why you don't.">
+    <meta name="twitter:card" content="summary_large_image">
+    <meta name="twitter:title" content="Tiltiva - A free trading journal for prop firm traders">
+    <meta name="twitter:description" content="Log every trade with its setup and state of mind, track challenge fees against payouts, and see which version of you to trust.">
+    <meta name="twitter:image" content="%APP_URL%/og.png">
 
     <!--
         home.html — Public landing page, served at GET /
         Notion-style minimal design: warm off-white page, ink text, hairline borders,
-        colour only for property tags and P&L. No JavaScript (Helmet's CSP blocks
-        inline scripts anyway).
+        colour only for property tags and P&L. The hero is static so it paints at once;
+        /js/home.js runs the challenge simulation, the fade-ups and the header shrink.
 
-        Sections: nav · hero (with example trade table) · what you record /
-        what you get back · also included · closing CTA · footer
+        Sections: nav · hero (with example trade table) · that trade's page · emotion breakdown ·
+        challenge simulation · what you record / what you get back · also included · closing CTA · footer
     -->
 
     <link rel="preconnect" href="https://fonts.googleapis.com">
     <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
     <link href="https://fonts.googleapis.com/css2?family=DM+Mono:wght@400;500&family=DM+Sans:opsz,wght@9..40,400;9..40,500;9..40,600;9..40,700&display=swap" rel="stylesheet">
     <link rel="stylesheet" href="/css/theme.css">
+    <script src="/js/home.js" defer></script>
 
     <style>
 
@@ -170,6 +186,8 @@
         .props .k { color: var(--muted); }
 
         .three-col { margin-top: 3rem; display: grid; grid-template-columns: repeat(3, 1fr); gap: 3rem; }
+        .three-col.four { grid-template-columns: repeat(4, 1fr); gap: 2rem; }
+        @media (max-width: 1000px) { .three-col.four { grid-template-columns: repeat(2, 1fr); } }
         .three-col h3 { font-size: 1rem; font-weight: 600; margin-bottom: 0.4rem; }
         .three-col p { color: var(--muted); font-size: 0.95rem; }
 
@@ -289,8 +307,9 @@
             .nav-links { display: none; }
             .nav-inner { justify-content: space-between; }
             .hero { padding: 3.5rem 0 3rem; }
-            .two-col, .three-col, .split { grid-template-columns: 1fr; gap: 2.5rem; }
+            .two-col, .three-col, .three-col.four, .split { grid-template-columns: 1fr; gap: 2.5rem; }
             .split .copy { position: static; }
+            .split > * { min-width: 0; }
             .page { padding: 1.25rem; }
             .br-row { grid-template-columns: 6.5rem 1fr 5.5rem; }
             .br-row .hide-sm { display: none; }
@@ -298,16 +317,59 @@
             .journal-foot { grid-template-columns: repeat(2, 1fr); gap: 1rem 1.5rem; }
             .spark-wrap { grid-column: 1 / -1; justify-self: stretch; max-width: none; }
             .journal-note { display: none; }
+            /* Phones: keep Symbol, Side, Emotion and P&L; Date, Session and Setup don't fit */
+            .journal th:nth-child(-n+1), .journal td:nth-child(-n+1),
+            .journal th:nth-child(4), .journal td:nth-child(4),
+            .journal th:nth-child(5), .journal td:nth-child(5) { display: none; }
+            .journal table { font-size: 0.8rem; }
+            .journal .hide-sm { display: none; }
+            .nav-auth { gap: 0.9rem; }
+            .nav-auth > * { white-space: nowrap; }
+            .journal th, .journal td { padding-left: 0.6rem; padding-right: 0.6rem; }
+            .journal th:first-child, .journal td:first-child, .journal th:nth-child(2), .journal td:nth-child(2) { padding-left: 1.25rem; }
+            .journal th:last-child, .journal td:last-child { padding-right: 1.25rem; }
+            .sim-canvas { height: 240px; }
+            .sim-foot { grid-template-columns: repeat(2, 1fr); gap: 1rem 1.5rem; }
+            .sim-key { grid-column: 1 / -1; justify-self: start; text-align: left; }
+            .sim-head .journal-note { display: block; }
         }
+
+        /* Small phones: the Side column goes too */
+        @media (max-width: 400px) {
+            .journal th:nth-child(3), .journal td:nth-child(3) { display: none; }
+        }
+
+        /* ── Challenge simulation ── 40 made-up challenges drawn one by one ──── */
+        .sim { margin-top: 3rem; background: var(--surface); border: 1px solid var(--line); border-radius: 8px; overflow: hidden; }
+        .sim-head { display: flex; justify-content: space-between; align-items: baseline; flex-wrap: wrap; gap: 0.25rem 1rem; padding: 1rem 1.25rem 0.5rem; }
+        .sim-canvas { display: block; width: 100%; height: 320px; }
+        .sim-foot { display: grid; grid-template-columns: repeat(4, auto) 1fr; gap: 2.5rem; align-items: end; padding: 1rem 1.25rem 1.1rem; border-top: 1px solid var(--line); }
+        .sim-foot .stat-value { font-variant-numeric: tabular-nums; }
+        .sim-key { justify-self: end; font-size: 0.8rem; color: var(--muted); text-align: right; max-width: 22rem; }
+        .sim-note { margin-top: 1rem; font-size: 0.85rem; color: var(--muted); max-width: 44rem; }
+        .dot { display: inline-block; width: 8px; height: 8px; border-radius: 50%; margin-right: 0.35rem; vertical-align: 1px; }
+        .dot.pass { background: var(--win); } .dot.blown { background: var(--loss); } .dot.out { background: var(--faint); }
+
+        /* ── Fade-up (home.js adds .fade only when motion is allowed) ────────── */
+        .fade { opacity: 0; transform: translateY(18px); transition: opacity 0.7s ease, transform 0.7s cubic-bezier(.2,.7,.2,1); }
+        .fade.in { opacity: 1; transform: none; }
+
+        /* ── Header gets slimmer once you scroll ─────────────────────────────── */
+        body > nav { transition: box-shadow 0.2s; }
+        body > nav .nav-inner { transition: height 0.2s ease; }
+        body > nav.scrolled { box-shadow: 0 1px 12px rgba(15, 15, 15, 0.05); }
+        body > nav.scrolled .nav-inner { height: 48px; }
+        @media (prefers-reduced-motion: reduce) { body > nav, body > nav .nav-inner { transition: none; } }
     </style>
 </head>
 <body>
 
     <nav aria-label="Main">
         <div class="wrap nav-inner">
-            <a href="/" class="logo">trade notion</a>
+            <a href="/" class="logo">Tiltiva</a>
             <ul class="nav-links">
                 <li><a href="#trade">How it works</a></li>
+                <li><a href="#simulate">Simulator</a></li>
                 <li><a href="#more">Features</a></li>
                 <li><a href="#contact">Contact</a></li>
             </ul>
@@ -322,15 +384,14 @@
         <!-- ── Hero ─────────────────────────────────────────────────────────── -->
         <header class="hero">
             <div class="wrap">
-                <p class="eyebrow">Trading journal &amp; analytics</p>
+                <p class="eyebrow">Free trading journal for prop firm traders</p>
                 <h1>Know why you win.<br>And why you don't.</h1>
                 <p class="lede">
-                    Log every trade with its setup, session and the state of mind you took it in.
-                    Trade Notion turns that record into an equity curve, a drawdown chart and the
-                    numbers that show what to keep doing.
+                    Log each trade with its setup and how you felt taking it. See which trades make you
+                    money, and what your prop challenges are really costing you.
                 </p>
                 <div class="hero-cta">
-                    <a href="/register" class="btn btn-lg">Start your journal<span class="arr" aria-hidden="true">→</span></a>
+                    <a href="/register" class="btn btn-lg">Start your free journal<span class="arr" aria-hidden="true">→</span></a>
                     <a href="/login" class="link-quiet">I already have an account <span class="arr" aria-hidden="true">→</span></a>
                 </div>
 
@@ -349,7 +410,7 @@
                                     <th>Side</th>
                                     <th><span class="has-tip" tabindex="0">Session<span class="tip below" role="tooltip">Pre-market, morning, midday, afternoon, power hour or after-hours. Shows which part of the day you trade best.</span></span></th>
                                     <th><span class="has-tip" tabindex="0">Setup<span class="tip below" role="tooltip">Your own strategy names. You set them up once in Settings, then pick one per trade.</span></span></th>
-                                    <th>Emotion before</th>
+                                    <th>Emotion<span class="hide-sm"> before</span></th>
                                     <th class="num">P&amp;L</th>
                                 </tr>
                             </thead>
@@ -436,7 +497,7 @@
                         it is still fresh.
                     </p>
                     <p class="sub">
-                        Emotion, confidence and mistakes are fields, not free text, so they can be
+                        Emotion, confidence and mistakes are picked from lists, so they can be
                         counted later.
                     </p>
                 </div>
@@ -469,7 +530,7 @@
         <!-- Calm 312.50 + 428.00 = 740.50; bar widths are % of the largest (740.50) -->
         <section id="insight" class="block">
             <div class="wrap">
-                <h2>Then the numbers tell you which version of you to trust.</h2>
+                <h2>Then the numbers show which trades pay.</h2>
                 <p class="sub">The same five trades, grouped by how you felt going in. This is the Emotion Before table on the analytics page.</p>
 
                 <div class="breakdown" role="table" aria-label="P&amp;L by emotion before the trade">
@@ -521,17 +582,47 @@
             </div>
         </section>
 
+        <!-- ── Challenge simulation — the main feature, drawn live by /js/home.js ── -->
+        <section id="simulate" class="block">
+            <div class="wrap">
+                <h2>Then find out if you would pass, before you pay for the challenge.</h2>
+                <p class="sub">
+                    Tiltiva replays your own trading days in a random order, thousands of times,
+                    against a firm's target, drawdown and time limit. Below: forty runs of one made-up strategy.
+                </p>
+
+                <figure class="sim" aria-label="Forty simulated 30-day prop challenges">
+                    <div class="sim-head">
+                        <span class="journal-title">$50,000 challenge · 30 trading days</span>
+                        <span class="journal-note">target +$3,000 · max loss −$2,000 · example data</span>
+                    </div>
+                    <canvas class="sim-canvas" id="simCanvas" role="img" aria-label="Lines showing each simulated account balance; most end at the target, some hit the loss limit, a few run out of days."></canvas>
+                    <div class="sim-foot" aria-live="off">
+                        <div><div class="stat-label"><span class="dot pass" aria-hidden="true"></span>Passed</div><div class="stat-value win" id="simPass">0</div></div>
+                        <div><div class="stat-label"><span class="dot blown" aria-hidden="true"></span>Blown</div><div class="stat-value loss" id="simBlown">0</div></div>
+                        <div><div class="stat-label"><span class="dot out" aria-hidden="true"></span>Ran out of days</div><div class="stat-value" id="simOut">0</div></div>
+                        <div><div class="stat-label"><span class="has-tip" tabindex="0">Pass rate<span class="tip" role="tooltip">Passed ÷ runs finished so far. With your own trades it runs 2,000 times, so the number settles.</span></span></div><div class="stat-value" id="simRate">—</div></div>
+                        <div class="sim-key">Strategy: 45% win rate, average win 1.5× the average loss, about $300 risked a trade.</div>
+                    </div>
+                </figure>
+                <p class="sim-note">
+                    A simulation reshuffles days you have already traded. It can't know about a market you haven't
+                    seen yet, so treat the pass rate as a guide to your risk size, not a promise.
+                </p>
+            </div>
+        </section>
+
         <!-- ── What you record / what you get back ─────────────────────────── -->
         <section id="record" class="block">
             <div class="wrap">
-                <h2>Everything it records, and everything it gives back.</h2>
+                <h2>What you record, and what you get back.</h2>
                 <div class="two-col">
                     <div>
                         <div class="col-title">What you record</div>
                         <ul class="props">
                             <li><span class="k">Execution</span><span>Symbol, side, entry, exit, size</span></li>
-                            <li><span class="k">Risk</span><span>Stop, target, risk amount, R:R</span></li>
-                            <li><span class="k">Context</span><span>Session, setup, market condition</span></li>
+                            <li><span class="k">Risk</span><span>Stop, target, planned R:R</span></li>
+                            <li><span class="k">Context</span><span>Session, setup, market condition, prop account</span></li>
                             <li><span class="k">Psychology</span><span>Emotion before and after, confidence</span></li>
                             <li><span class="k">Review</span><span>What went right, what went wrong, notes</span></li>
                         </ul>
@@ -542,7 +633,7 @@
                             <li><span class="k">Curves</span><span>Equity, drawdown, rolling P&amp;L</span></li>
                             <li><span class="k">Ratios</span><span>Profit factor, expectancy, Sharpe</span></li>
                             <li><span class="k">Timing</span><span>Your best and worst days to trade</span></li>
-                            <li><span class="k">Breakdowns</span><span>By symbol, emotion and confidence</span></li>
+                            <li><span class="k">Breakdowns</span><span>By setup, symbol, market, emotion and rule</span></li>
                             <li><span class="k">History</span><span>Every trade, filterable and searchable</span></li>
                         </ul>
                     </div>
@@ -553,11 +644,15 @@
         <!-- ── Also included ────────────────────────────────────────────────── -->
         <section id="more" class="block">
             <div class="wrap">
-                <h2>Everything else a review needs.</h2>
-                <div class="three-col">
+                <h2>Also included.</h2>
+                <div class="three-col four">
                     <div>
-                        <h3>Calendar</h3>
-                        <p>Every trading day on a monthly grid, coloured by result, so streaks and bad weeks are obvious.</p>
+                        <h3>Prop firms</h3>
+                        <p>Log fees, resets and payouts per account, and see what each funded account really cost.</p>
+                    </div>
+                    <div>
+                        <h3>Calendar &amp; weekly review</h3>
+                        <p>Every trading day on a monthly grid, coloured by result, and a page for each week.</p>
                     </div>
                     <div>
                         <h3>Goals</h3>
@@ -574,20 +669,20 @@
         <!-- ── Closing CTA ──────────────────────────────────────────────────── -->
         <section class="closing">
             <div class="wrap">
-                <h2>Your next fifty trades are data. Keep it.</h2>
-                <p>For day traders, swing traders and long-term investors who would rather know than guess.</p>
-                <a href="/register" class="btn btn-lg">Start your journal<span class="arr" aria-hidden="true">→</span></a>
+                <h2>Start with your next trade.</h2>
+                <p>Free for prop firm traders, day traders and swing traders.</p>
+                <a href="/register" class="btn btn-lg">Start your free journal<span class="arr" aria-hidden="true">→</span></a>
             </div>
         </section>
     </main>
 
     <footer id="contact">
         <div class="wrap foot-inner">
-            <span>&copy; 2026 Trade Notion</span>
+            <span>&copy; 2026 Tiltiva</span>
             <div class="foot-links">
                 <a href="/terms">Terms</a>
                 <a href="/privacy">Privacy</a>
-                <a href="mailto:support@tradenotion.com">support@tradenotion.com</a>
+                <a href="mailto:support@tiltiva.com">support@tiltiva.com</a>
             </div>
         </div>
     </footer>
