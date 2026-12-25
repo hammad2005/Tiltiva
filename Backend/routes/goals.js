@@ -41,19 +41,19 @@ const utcDay = (d) => { const x = new Date(d); return new Date(Date.UTC(x.getUTC
 
 /**
  * A goal's value from a list of trades, or null when it can't be measured yet.
- *   profit      — net P&L
- *   winRate     — % of trades won (needs at least one trade)
- *   consistency — days whose trades summed to more than zero
+ *   profit      — net P&L, eval trades left out (practice money, as on every money total)
+ *   winRate     — % of trades won, evals included (it measures trading, not money)
+ *   consistency — days whose real trades summed to more than zero
  */
 function goalValue(type, trades) {
-  if (type === 'profit') return Math.round(trades.reduce((s, t) => s + t.profitLoss, 0) * 100) / 100;
+  if (type === 'profit') return Math.round(trades.reduce((s, t) => s + (t.isEval ? 0 : t.profitLoss), 0) * 100) / 100;
   if (type === 'winRate') {
     if (!trades.length) return null;
     return Math.round((trades.filter((t) => t.result === 'win').length / trades.length) * 1000) / 10;
   }
   if (type === 'consistency') {
     const days = {};
-    trades.forEach((t) => { const k = t.date.toISOString().slice(0, 10); days[k] = (days[k] || 0) + t.profitLoss; });
+    trades.forEach((t) => { if (t.isEval) return; const k = t.date.toISOString().slice(0, 10); days[k] = (days[k] || 0) + t.profitLoss; });
     return Object.values(days).filter((v) => v > 0).length;
   }
   return null;
@@ -64,7 +64,7 @@ async function syncGoals(userId, goals) {
   const auto = goals.filter((g) => g.autoTrack && g.status === 'active' && AUTO_TYPES.includes(g.type));
   if (!auto.length) return;
   const from = new Date(Math.min(...auto.map((g) => utcDay(g.startDate || g.createdAt).getTime())));
-  const trades = await Trade.find({ user: userId, date: { $gte: from } }, 'date profitLoss result').lean();
+  const trades = await Trade.find({ user: userId, date: { $gte: from } }, 'date profitLoss result isEval').lean();
   for (const g of auto) {
     const start = utcDay(g.startDate || g.createdAt);
     const end = g.targetDate ? utcDay(g.targetDate).getTime() + 864e5 : Infinity;   // the whole target day counts
@@ -262,10 +262,10 @@ router.patch('/:id/progress', async (req, res) => {
     // Record the new progress value
     goal.currentValue = currentValue;
 
-    // Auto-complete the goal if the target has been reached or exceeded
-    if (currentValue >= goal.targetValue && goal.status !== 'completed') {
-      goal.status        = 'completed';
-      goal.completedDate = Date.now();
+    // Reaching the target completes a goal. A max-drawdown goal is a limit, so reaching it fails it instead
+    if (currentValue >= goal.targetValue && goal.status === 'active') {
+      goal.status = goal.type === 'drawdown' ? 'failed' : 'completed';
+      if (goal.type !== 'drawdown') goal.completedDate = Date.now();
     }
 
     // Append a milestone so the user can later review how their progress changed over time

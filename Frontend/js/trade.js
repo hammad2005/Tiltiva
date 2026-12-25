@@ -221,7 +221,7 @@ function renderStatic() {
 
     const day = String(trade.date).slice(0, 10);
     const sameDay = all.filter((t) => String(t.date).slice(0, 10) === day && t._id !== trade._id);
-    $('ctxDayK').textContent = `Same day · ${TN.date(day + 'T12:00:00', { weekday: 'short', month: 'short', day: 'numeric' })}`;
+    $('ctxDayK').textContent = `Same day · ${TN.date(day + 'T12:00:00Z', { weekday: 'short', month: 'short', day: 'numeric' })}`;
     $('ctxDay').innerHTML = sameDay.length
         ? `<div class="ctx-list">${sameDay.map((t) => link(t, esc(t.symbol))).join('')}</div><div class="dim" style="margin-top:0.3rem">Day total ${m(sum([trade, ...sameDay].map(TN.realPL)))}${TN.evalNote([trade, ...sameDay])}</div>`
         : '<span class="dim">The only trade that day.</span>';

@@ -31,8 +31,8 @@ function applyDateFilter(trades) {
         return trades.filter((t) => { const d = new Date(t.date); return d >= new Date(start) && d <= new Date(end); });
     }
     const days = { week: 7, month: 30, quarter: 90, year: 365 }[range];
-    const cutoff = new Date(Date.now() - days * 86400000);
-    return trades.filter((t) => new Date(t.date) >= cutoff);
+    const from = TN.localDay(days - 1);   // today and the days before it, by calendar day
+    return trades.filter((t) => TN.dayKey(t.date) >= from);
 }
 
 /* ── Builders: trades → { headers, rows } ──────────────────────────────── */
@@ -40,14 +40,16 @@ function applyDateFilter(trades) {
 function buildPerformance(trades) {
     const total = trades.length;
     const wTrades = trades.filter((t) => t.result === 'win'), lTrades = trades.filter((t) => t.result === 'loss');
-    // Money is real money: eval trades count as trades but add nothing (TN.realPL)
-    const sumW = wTrades.reduce((s, t) => s + TN.realPL(t), 0);
-    const sumL = Math.abs(lTrades.reduce((s, t) => s + TN.realPL(t), 0));
+    // Total P&L is real money (eval trades kept apart, as everywhere). The per-trade figures measure your
+    // trading, so they use every trade: mixing real sums with all-trade counts would dilute them
+    const sumW = wTrades.reduce((s, t) => s + pl(t), 0);
+    const sumL = Math.abs(lTrades.reduce((s, t) => s + pl(t), 0));
     const totalPL = trades.reduce((s, t) => s + TN.realPL(t), 0);
+    const evalPL = trades.filter((t) => t.isEval).reduce((s, t) => s + pl(t), 0);
     const avgWin = wTrades.length ? sumW / wTrades.length : 0;
     const avgLoss = lTrades.length ? sumL / lTrades.length : 0;
-    const wr = total ? wTrades.length / total : 0;
-    const pls = trades.map(TN.realPL);
+    const wr = total ? wTrades.length / total : 0, lr = total ? lTrades.length / total : 0;   // breakevens lose nothing
+    const pls = trades.map(pl);
     return {
         headers: ['Metric', 'Value'],
         rows: [
@@ -55,10 +57,11 @@ function buildPerformance(trades) {
             ['Wins', wTrades.length], ['Losses', lTrades.length], ['Breakeven', total - wTrades.length - lTrades.length],
             ['Win Rate', (wr * 100).toFixed(1) + '%'],
             ['Total P&L', totalPL.toFixed(2)],
+            ...(trades.some((t) => t.isEval) ? [['Eval P&L (not in total)', evalPL.toFixed(2)]] : []),
             ['Average Win', avgWin.toFixed(2)],
             ['Average Loss', (-avgLoss).toFixed(2)],
             ['Profit Factor', sumL > 0 ? (sumW / sumL).toFixed(2) : sumW > 0 ? '∞' : '0.00'],
-            ['Expectancy', (wr * avgWin - (1 - wr) * avgLoss).toFixed(2)],
+            ['Expectancy', (wr * avgWin - lr * avgLoss).toFixed(2)],
             ['Best Trade', Math.max(...pls).toFixed(2)],
             ['Worst Trade', Math.min(...pls).toFixed(2)],
         ],
@@ -82,12 +85,13 @@ function groupRows(trades, keyOf, withAvg) {
     const map = {};
     trades.forEach((t) => {
         const k = keyOf(t);
-        const s = (map[k] = map[k] || { trades: 0, wins: 0, losses: 0, pl: 0 });
+        const s = (map[k] = map[k] || { trades: 0, real: 0, wins: 0, losses: 0, pl: 0 });
         s.trades++; s.pl += TN.realPL(t);
+        if (!t.isEval) s.real++;   // the average is over the trades whose P&L is in the total
         if (t.result === 'win') s.wins++;
         if (t.result === 'loss') s.losses++;
     });
-    return Object.entries(map).map(([k, s]) => [k, s.trades, s.wins, s.losses, ((s.wins / s.trades) * 100).toFixed(1) + '%', s.pl.toFixed(2), ...(withAvg ? [(s.pl / s.trades).toFixed(2)] : [])]);
+    return Object.entries(map).map(([k, s]) => [k, s.trades, s.wins, s.losses, ((s.wins / s.trades) * 100).toFixed(1) + '%', s.pl.toFixed(2), ...(withAvg ? [(s.real ? s.pl / s.real : 0).toFixed(2)] : [])]);
 }
 
 function buildMonthly(trades) {

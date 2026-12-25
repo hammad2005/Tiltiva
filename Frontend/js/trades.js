@@ -54,13 +54,12 @@ function clearFilters() {
     setFilter('status', '');
 }
 
+// First calendar day a range includes, as 'YYYY-MM-DD' (trade dates are compared as days)
 function since(range) {
-    const d = new Date();
-    if (range === 'today') d.setHours(0, 0, 0, 0);
-    else if (range === 'week') d.setDate(d.getDate() - 7);
-    else if (range === 'month') d.setMonth(d.getMonth() - 1);
-    else return null;
-    return d;
+    if (range === 'today') return TN.localDay(0);
+    if (range === 'week') return TN.localDay(6);
+    if (range === 'month') return TN.localDay(29);
+    return null;
 }
 
 function filtered() {
@@ -70,7 +69,7 @@ function filtered() {
         (!q || (t.symbol || '').includes(q)) &&
         (!filters.type || t.direction === filters.type) &&
         (!filters.status || t.result === filters.status) &&
-        (!from || new Date(t.date) >= from));
+        (!from || TN.dayKey(t.date) >= from));
 }
 
 /* ── Table ─────────────────────────────────────────────────────────────── */
@@ -140,9 +139,9 @@ const dayKey = (d) => new Date(d).toISOString().slice(0, 10);
 const PEEKS = {
     day(t) {
         const same = allTrades.filter((x) => dayKey(x.date) === dayKey(t.date));
-        const net = same.reduce((s, x) => s + (Number(x.profitLoss) || 0), 0);
+        const net = same.reduce((s, x) => s + TN.realPL(x), 0);   // real money; eval P&L shown apart
         return `<div class="h">${TN.date(t.date, { weekday: 'long', month: 'long', day: 'numeric' })}</div>
-            ${same.length} trade${same.length === 1 ? '' : 's'} that day · <span class="m ${net >= 0 ? 'tw' : 'tl'}">${money(net)}</span>`;
+            ${same.length} trade${same.length === 1 ? '' : 's'} that day · <span class="m ${net >= 0 ? 'tw' : 'tl'}">${money(net)}</span>${TN.evalNote(same)}`;
     },
     symbol(t) {
         const all = allTrades.filter((x) => x.symbol === t.symbol);
@@ -158,7 +157,9 @@ const PEEKS = {
     pl(t) {
         const pl = Number(t.profitLoss) || 0;
         const total = running.get(t._id) || 0;
-        const lines = [`<span class="k">Account total after this trade</span><br><span class="m">${money(total - pl)} ${pl >= 0 ? '+' : '−'} ${money(Math.abs(pl), { sign: false })} = </span><span class="m ${total >= 0 ? 'tw' : 'tl'}">${money(total)}</span>`];
+        const lines = [t.isEval
+            ? `<span class="k">Account total after this trade</span><br><span class="m ${total >= 0 ? 'tw' : 'tl'}">${money(total)}</span> <span class="eval-note">· eval trade, not counted</span>`
+            : `<span class="k">Account total after this trade</span><br><span class="m">${money(total - pl)} ${pl >= 0 ? '+' : '−'} ${money(Math.abs(pl), { sign: false })} = </span><span class="m ${total >= 0 ? 'tw' : 'tl'}">${money(total)}</span>`];
         if (t.entryPrice != null && t.exitPrice != null) lines.push(`<span class="k">Entry → exit</span> <span class="m">${t.entryPrice} → ${t.exitPrice}</span>`);
         if (t.riskRewardRatio) lines.push(`<span class="k">Planned R:R</span> <span class="m">${esc(t.riskRewardRatio)}</span>`);
         if (t.shares && pl) lines.push(`<span class="k">Per share</span> <span class="m">${money(pl / t.shares)}</span>`);

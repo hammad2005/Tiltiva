@@ -18,7 +18,11 @@ window.TN = (function () {
   }
   const plClass = (n) => (Number(n) > 0 ? 'win' : Number(n) < 0 ? 'loss' : '');
   const cap = (s) => (s ? String(s).charAt(0).toUpperCase() + String(s).slice(1) : '');   // keeps hyphens: "Pre-market" is the user's own name
-  const date = (d, opts = { month: 'short', day: 'numeric' }) => new Date(d).toLocaleDateString('en-US', opts);
+  // Trade dates (and goal / prop dates) are calendar days stored as UTC midnight: show and compare
+  // them in UTC, or anyone west of London sees every trade a day early
+  const date = (d, opts = { month: 'short', day: 'numeric' }) => new Date(d).toLocaleDateString('en-US', { timeZone: 'UTC', ...opts });
+  const dayKey = (d) => (d instanceof Date ? d.toISOString() : String(d)).slice(0, 10);   // 'YYYY-MM-DD'
+  const localDay = (daysAgo = 0) => { const d = new Date(); d.setDate(d.getDate() - daysAgo); return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`; };   // the user's own calendar day
 
   // Notion tag colours: fixed meaning for side/result/emotion, stable hash for free-text names
   const EMOTION = {
@@ -388,5 +392,5 @@ window.TN = (function () {
   }
   document.querySelectorAll('.app select:not([data-native])').forEach(select);
 
-  return { rangeFill, accountName, propAccounts, isEvalPick, accountValue, accountBody, select, realPL, evalNote, picker, sym, esc, money, plClass, cap, date, tag, sideTag, resultTag, emotionTag, hashTag, api, toast, peek, plan };
+  return { dayKey, localDay, rangeFill, accountName, propAccounts, isEvalPick, accountValue, accountBody, select, realPL, evalNote, picker, sym, esc, money, plClass, cap, date, tag, sideTag, resultTag, emotionTag, hashTag, api, toast, peek, plan };
 })();

@@ -87,9 +87,12 @@ function render() {
     $('summary').innerHTML = `${ts.length} trade${ts.length === 1 ? '' : 's'} · <span class="${plClass(net)}">${money(net)}</span>${TN.evalNote(ts)} · ${winRate(ts).toFixed(0)}% won`;
 
     // Stats
-    const avg = net / ts.length, allAvg = sum(trades.map(pl)) / trades.length;
+    // Real money over real trades: an eval trade adds nothing to the net, so it can't count in the divisor either
+    const real = (list) => list.filter((t) => !t.isEval);
+    const avg = real(ts).length ? net / real(ts).length : 0;
+    const allAvg = real(trades).length ? sum(trades.map(TN.realPL)) / real(trades).length : 0;
     const byDay = {};
-    ts.forEach((t) => { byDay[dayKey(t)] = (byDay[dayKey(t)] || 0) + pl(t); });
+    ts.forEach((t) => { byDay[dayKey(t)] = (byDay[dayKey(t)] || 0) + TN.realPL(t); });
     const bestDay = Object.entries(byDay).sort((a, b) => b[1] - a[1])[0];
     const delta = (a, b, f) => (b === 0 && !prev.length ? 'no trades the week before' : `${a - b >= 0 ? '+' : '−'}${f(Math.abs(a - b))} vs the week before`);
     const stats = `<section class="stats">
@@ -109,7 +112,7 @@ function render() {
         return `<div class="dayrow${list.length ? '' : ' off'}"><span class="d">${esc(fmtDay(ms, { weekday: 'short', month: 'short', day: 'numeric' }))}</span>
             <span class="n">${list.length ? `${list.length} trade${list.length === 1 ? '' : 's'}` : '—'}</span>
             <span class="bar">${list.length ? `<i class="${v >= 0 ? 'pos' : 'neg'}" style="width:${w.toFixed(1)}%"></i>` : ''}</span>
-            <span class="num ${plClass(v)}">${list.length ? money(v) : ''}</span></div>`;
+            <span class="num ${list.every((t) => t.isEval) ? 'eval-note' : plClass(v)}">${!list.length ? '' : list.every((t) => t.isEval) ? 'eval' : money(v)}</span></div>`;
     }).join('');
 
     // Best / worst

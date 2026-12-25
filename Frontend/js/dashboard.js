@@ -105,8 +105,8 @@ function renderWeek(trades) {
   const days = [];
   for (let i = 6; i >= 0; i--) {
     const d = new Date(now.getFullYear(), now.getMonth(), now.getDate() - i);
-    const key = d.toDateString();
-    const list = trades.filter((t) => new Date(t.date).toDateString() === key);
+    const key = TN.localDay(i);
+    const list = trades.filter((t) => TN.dayKey(t.date) === key);
     days.push({ d, list, net: sum(list.map(TN.realPL)) });
   }
   const peak = Math.max(1, ...days.map((x) => Math.abs(x.net)));
@@ -214,7 +214,7 @@ async function loadGoals() {
       const pct = Math.max(0, Math.min(100, g.targetValue ? (g.currentValue / g.targetValue) * 100 : 0));
       return `<div class="goal">
         <div class="goal-top"><span>${esc(g.title)}</span><span class="num">${unit(g, g.currentValue)} / ${unit(g, g.targetValue)}</span></div>
-        <div class="progress${pct >= 100 ? ' win' : ''}" role="progressbar" aria-valuenow="${Math.round(pct)}" aria-valuemin="0" aria-valuemax="100" aria-label="${esc(g.title)}"><i style="width:${pct}%"></i></div>
+        <div class="progress${pct >= 100 ? (g.type === 'drawdown' ? ' low' : ' win') : ''}" role="progressbar" aria-valuenow="${Math.round(pct)}" aria-valuemin="0" aria-valuemax="100" aria-label="${esc(g.title)}"><i style="width:${pct}%"></i></div>
       </div>`;
     }).join('');
   } catch {
@@ -231,8 +231,7 @@ async function loadTrades() {
       $('onboard').hidden = false;
       return;
     }
-    const weekAgo = new Date(now.getFullYear(), now.getMonth(), now.getDate() - 6);
-    const wk = trades.filter((t) => new Date(t.date) >= weekAgo);
+    const wk = trades.filter((t) => TN.dayKey(t.date) >= TN.localDay(6));   // today and the 6 days before
     $('summary').innerHTML = wk.length
       ? `${wk.length} trade${wk.length > 1 ? 's' : ''} in the last 7 days, <span class="${plClass(sum(wk.map(TN.realPL)))}">${money(sum(wk.map(TN.realPL)))}</span>${wk.some((t) => t.isEval) ? `${TN.evalNote(wk, ' (')})` : ''}.`
       : `No trades in the last 7 days. Last one was ${esc(date(trades[0].date, { month: 'long', day: 'numeric' }))}.`;

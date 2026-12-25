@@ -43,6 +43,7 @@ const as = (who) => ({
   post: (p, body) => call('POST', p, { token: users[who].token, body }),
   put: (p, body) => call('PUT', p, { token: users[who].token, body }),
   del: (p) => call('DELETE', p, { token: users[who].token }),
+  patch: (p, body) => call('PATCH', p, { token: users[who].token, body }),
 });
 const newTrade = (who, extra = {}) => as(who).post('/api/trades', { symbol: 'NQ', date: '2026-12-14', direction: 'long', profitLoss: 100, ...extra }).then((r) => r.body.trade);
 
@@ -251,6 +252,35 @@ test('a win-rate goal counts only its own dates', async () => {
   await newTrade('ben', { date: '2026-12-20', profitLoss: -10 });     // after the target date
   const g = (await b.post('/api/goals', { title: 'WR', type: 'winRate', targetValue: 90, unit: 'percent', startDate: '2026-12-01', targetDate: '2026-12-02', autoTrack: true })).body.goal;
   assert.equal(g.currentValue, 50);
+});
+
+test('a profit goal leaves eval money out', async () => {
+  const b = as('ben');
+  await b.del('/api/trades/all');
+  await newTrade('ben', { date: '2026-11-03', profitLoss: 300 });
+  await newTrade('ben', { date: '2026-11-03', profitLoss: 900, isEval: true });
+  const g = (await b.post('/api/goals', { title: 'Real 500', type: 'profit', targetValue: 500, unit: 'dollar', startDate: '2026-11-01', autoTrack: true })).body.goal;
+  assert.equal(g.currentValue, 300);
+});
+
+test('a drawdown goal fails when its limit is reached', async () => {
+  const b = as('ben');
+  const g = (await b.post('/api/goals', { title: 'Max DD', type: 'drawdown', targetValue: 1000, unit: 'dollar' })).body.goal;
+  const r = await b.patch(`/api/goals/${g._id}/progress`, { currentValue: 1000 });
+  assert.equal(r.body.goal.status, 'failed');
+});
+
+test('stats: expectancy does not count a breakeven as a loss', async () => {
+  const b = as('ben');
+  await b.del('/api/trades/all');
+  await newTrade('ben', { profitLoss: 100 });
+  await newTrade('ben', { profitLoss: 0 });
+  let s = (await b.get('/api/trades/stats/overview')).body.stats;
+  assert.equal(s.profitFactor, null);        // no losses yet
+  assert.equal(s.expectancy, '50.00');      // 0.5 × 100 − 0 × 0
+  await newTrade('ben', { profitLoss: -50 });
+  s = (await b.get('/api/trades/stats/overview')).body.stats;
+  assert.equal(Number(s.expectancy), Number((100 / 3 - 50 / 3).toFixed(2)));   // = net ÷ trades
 });
 
 test('goals ignore fields a client must not set', async () => {

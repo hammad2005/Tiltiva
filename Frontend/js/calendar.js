@@ -54,16 +54,17 @@ function renderCalendar() {
     const wins = monthTrades.filter((t) => t.result === 'win').length;
     const net = sum(monthTrades.map(TN.realPL));
     const green = monthDays.filter((k) => dayNet[k] > 0).length;
+    const realDays = monthDays.filter((k) => byDay[k].some((t) => !t.isEval)).length;   // eval-only days aren't real trading days
     const best = monthDays.reduce((a, k) => (a === null || dayNet[k] > dayNet[a] ? k : a), null);
     const worst = monthDays.reduce((a, k) => (a === null || dayNet[k] < dayNet[a] ? k : a), null);
-    const short = (k) => (k ? TN.date(k + 'T12:00:00', { month: 'short', day: 'numeric' }) : '—');
+    const short = (k) => (k ? TN.date(k + 'T12:00:00Z', { month: 'short', day: 'numeric' }) : '—');
     $('summary').textContent = monthTrades.length
         ? `${monthTrades.length} trade${monthTrades.length === 1 ? '' : 's'} over ${monthDays.length} day${monthDays.length === 1 ? '' : 's'}`
         : 'No trades this month.';
     $('stats').innerHTML =
         stat('Net P&amp;L', money(net), plClass(net), `${monthTrades.length} trades${TN.evalNote(monthTrades)}`) +
         stat('Win rate', monthTrades.length ? `${((wins / monthTrades.length) * 100).toFixed(1)}%` : '—', '', `${wins} won`) +
-        stat('Green days', monthDays.length ? `${green} / ${monthDays.length}` : '—', '', 'days that ended up') +
+        stat('Green days', realDays ? `${green} / ${realDays}` : '—', '', 'days that ended up') +
         stat('Best day', best && dayNet[best] > 0 ? money(dayNet[best]) : '—', best && dayNet[best] > 0 ? 'win' : '', best && dayNet[best] > 0 ? short(best) : 'no green day') +
         stat('Worst day', worst && dayNet[worst] < 0 ? money(dayNet[worst]) : '—', worst && dayNet[worst] < 0 ? 'loss' : '', worst && dayNet[worst] < 0 ? short(worst) : 'no red day');
 
@@ -113,10 +114,10 @@ TN.peek($('calendarContent'), (el) => {
             <p><span class="k">Day total</span> ${m(sum(ts.map(TN.realPL)))}${TN.evalNote(ts)}${mistakes.length ? ` · <span class="tl">${mistakes.length} mistake${mistakes.length === 1 ? '' : 's'}:</span> ${esc([...new Set(mistakes)].join(', '))}` : ''}</p>`;
     }
     const keys = el.dataset.keys.split(',').filter((k) => byDay[k]);
-    const nets = keys.map((k) => sum(byDay[k].map(pl)));
-    return `<div class="h">Week of ${TN.date(el.dataset.keys.split(',')[0] + 'T12:00:00')}</div>
-        ${keys.map((k, i) => `<div><span class="k">${TN.date(k + 'T12:00:00', { weekday: 'short' })}</span> ${byDay[k].length}× ${m(nets[i])}</div>`).join('')}
-        <p><span class="k">Green days</span> <span class="m">${nets.filter((v) => v > 0).length}/${keys.length}</span></p>`;
+    const nets = keys.map((k) => sum(byDay[k].map(TN.realPL)));   // real money, like the week cell
+    return `<div class="h">Week of ${TN.date(el.dataset.keys.split(',')[0] + 'T12:00:00Z')}</div>
+        ${keys.map((k, i) => `<div><span class="k">${TN.date(k + 'T12:00:00Z', { weekday: 'short' })}</span> ${byDay[k].length}× ${m(nets[i])}</div>`).join('')}
+        <p><span class="k">Green days</span> <span class="m">${nets.filter((v) => v > 0).length}/${keys.filter((k) => byDay[k].some((t) => !t.isEval)).length}</span>${TN.evalNote(keys.flatMap((k) => byDay[k]))}</p>`;
 });
 
 /* ── Navigation ────────────────────────────────────────────────────────── */

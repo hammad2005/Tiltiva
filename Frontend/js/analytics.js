@@ -31,9 +31,8 @@ function filterByDate(range, btn) {
 
 function inPeriod() {
     if (!DAYS[currentFilter]) return allTrades;
-    const from = new Date();
-    from.setDate(from.getDate() - DAYS[currentFilter]);
-    return allTrades.filter((t) => new Date(t.date) >= from);
+    const from = TN.localDay(DAYS[currentFilter] - 1);   // "last 7 days" = today and the 6 before
+    return allTrades.filter((t) => TN.dayKey(t.date) >= from);
 }
 
 /* ── Load + render ─────────────────────────────────────────────────────── */
@@ -93,16 +92,17 @@ function buildStats(trades) {
     const wins = trades.filter((t) => t.result === 'win'), losses = trades.filter((t) => t.result === 'loss');
     const grossWin = sum(wins.map(pl)), grossLoss = Math.abs(sum(losses.map(pl)));
     const net = sum(trades.map(pl));
-    const wr = wins.length / n;
+    const wr = wins.length / n, lr = losses.length / n;   // loss rate isn't 1 − win rate: breakevens lose nothing
     const avgWin = wins.length ? grossWin / wins.length : 0;
     const avgLoss = losses.length ? grossLoss / losses.length : 0;
     const pf = grossLoss > 0 ? grossWin / grossLoss : null;
-    const exp = wr * avgWin - (1 - wr) * avgLoss;
+    const exp = wr * avgWin - lr * avgLoss;
+    const evals = trades.filter((t) => t.isEval);   // Analytics measures your trading, so eval trades count here
     const even = n - wins.length - losses.length;
 
     $('stats').innerHTML =
-        stat('Net P&amp;L', money(net), plClass(net), `${wins.length} won · ${losses.length} lost${even ? ` · ${even} even` : ''}`,
-            `Sum of every trade's P&amp;L in this period.<code>${money(net)} over ${n} trades</code>`) +
+        stat('Net P&amp;L', money(net), plClass(net), evals.length ? `includes ${money(sum(evals.map(pl)))} on evals` : `${wins.length} won · ${losses.length} lost${even ? ` · ${even} even` : ''}`,
+            `Sum of every trade's P&amp;L in this period${evals.length ? ', eval trades included: this page measures your trading. The Dashboard shows real money only' : ''}.<code>${money(net)} over ${n} trades</code>`) +
         stat('Win rate', `${(wr * 100).toFixed(1)}%`, '', `${wins.length} of ${n}`,
             `Trades marked win, out of all trades.<code>${wins.length} ÷ ${n} = ${(wr * 100).toFixed(1)}%</code>`) +
         stat('Profit factor', pf === null ? '—' : pf.toFixed(2), '', pf === null ? 'no losses yet' : pf >= 1 ? 'profitable' : 'losing more than making',
@@ -112,7 +112,7 @@ function buildStats(trades) {
         stat('Avg loss', money(-avgLoss), avgLoss ? 'loss' : '', 'per losing trade',
             `Gross from losses ÷ number of losses.<code>${fmtN(grossLoss)} ÷ ${losses.length || 0} = ${fmtN(avgLoss)}</code>`) +
         stat('Expectancy', money(exp), plClass(exp), 'expected per trade',
-            `What a trade is worth on average, from win rate and average sizes.<code>${wr.toFixed(2)} × ${fmtN(avgWin)} − ${(1 - wr).toFixed(2)} × ${fmtN(avgLoss)} = ${money(exp)}</code>`);
+            `What a trade is worth on average: how often you win × the average win, minus how often you lose × the average loss.<code>${wr.toFixed(2)} × ${fmtN(avgWin)} − ${lr.toFixed(2)} × ${fmtN(avgLoss)} = ${money(exp)}</code>`);
 }
 
 /* ── Charts ────────────────────────────────────────────────────────────── */
@@ -335,7 +335,7 @@ function groupTable(rows, trades, { peek, label, cell }) {
             <td class="num ${plClass(r.avg)}">${money(r.avg)}</td>
             <td class="num ${r.avgR == null ? 'muted' : plClass(r.avgR)}"${r.nR && r.nR < r.n ? ` title="from ${r.nR} of ${r.n} trades"` : ''}>${fmtR(r.avgR)}</td>
             <td class="num ${plClass(r.net)}">${money(r.net)}</td>
-            <td class="num muted">${total ? `${Math.round((r.net / total) * 100)}%` : '—'}</td></tr>`).join('')}</tbody></table>`;
+            <td class="num muted">${total > 0 ? `${Math.round((r.net / total) * 100)}%` : '—'}</td></tr>`).join('')}</tbody></table>`;   // a share of a loss reads backwards
 }
 
 function buildSetupTable(trades) {

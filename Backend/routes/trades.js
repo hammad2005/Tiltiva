@@ -59,7 +59,7 @@ router.use(protect);
  *   avgWin        — Average P&L of winning trades
  *   avgLoss       — Average absolute P&L of losing trades (always positive)
  *   profitFactor  — totalWins / totalLosses (>1 means the system is profitable)
- *   expectancy    — (winRate × avgWin) − (lossRate × avgLoss) — expected $ per trade
+ *   expectancy    — (wins/trades × avgWin) − (losses/trades × avgLoss) — expected $ per trade
  *
  * Response: 200 { success, stats: { ... } }
  */
@@ -103,15 +103,17 @@ router.get('/stats/overview', async (req, res) => {
 
     // Profit factor: ratio of gross profits to gross losses.
     // A value > 1 means the system makes more than it loses overall.
-    const profitFactor = totalLosses > 0 ? (totalWins / totalLosses).toFixed(2) : '0.00';
+    const profitFactor = totalLosses > 0 ? (totalWins / totalLosses).toFixed(2) : null;   // null: no losses yet, so no ratio
 
     // Win rate as a percentage string with one decimal place
     const winRate = totalTrades > 0 ? ((wins / totalTrades) * 100).toFixed(1) : '0.0';
 
     // Expectancy = (probability of win × avg win) − (probability of loss × avg loss)
     // Tells the trader how much they can expect to make or lose on average per trade
+    // Loss rate is losses ÷ trades, not 1 − win rate: breakeven trades lose nothing
     const wr        = totalTrades > 0 ? wins / totalTrades : 0;
-    const expectancy = ((wr * parseFloat(avgWin)) - ((1 - wr) * parseFloat(avgLoss))).toFixed(2);
+    const lr        = totalTrades > 0 ? losses / totalTrades : 0;
+    const expectancy = ((wr * parseFloat(avgWin)) - (lr * parseFloat(avgLoss))).toFixed(2);
 
     res.json({
       success: true,

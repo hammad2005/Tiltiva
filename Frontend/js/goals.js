@@ -94,8 +94,10 @@ TN.peek($('goalsContainer'), (el) => {
     const g = goals.find((x) => x._id === el.dataset.id);
     if (!g) return '';
     const left = g.targetValue - g.currentValue;
-    const lines = [`<div class="h">${pct(g).toFixed(1)}% of ${esc(fmt(g.targetValue, g.unit))}</div>`];
-    if (left > 0) {
+    const lines = [`<div class="h">${pct(g).toFixed(1)}% of ${esc(fmt(g.targetValue, g.unit))}${g.type === 'drawdown' ? ' limit' : ''}</div>`];
+    if (g.type === 'drawdown') {   // a limit to stay under, not a target to reach
+        lines.push(left > 0 ? `<p><span class="k">Room left</span> <span class="m">${esc(fmt(left, g.unit))}</span> before the limit</p>` : '<p class="tl">Limit reached.</p>');
+    } else if (left > 0) {
         lines.push(`<p><span class="k">To go</span> <span class="m">${esc(fmt(left, g.unit))}</span></p>`);
         if (g.targetDate && g.status === 'active' && daysUntil(g.targetDate) > 0) {
             const d = daysUntil(g.targetDate);
@@ -192,10 +194,10 @@ $('goalForm').addEventListener('submit', async (e) => {
 
 // What the journal says for this goal since it started; null when it can't be derived
 function fromJournal(g) {
-    const since = new Date(g.startDate || g.createdAt);
-    since.setHours(0, 0, 0, 0);
-    const ts = trades.filter((t) => new Date(t.date) >= since);
-    const fromTxt = TN.date(since, { month: 'short', day: 'numeric' });
+    // Same window as the server's auto-tracking: start day to deadline day, both included, by calendar day
+    const start = TN.dayKey(g.startDate || g.createdAt), end = g.targetDate ? TN.dayKey(g.targetDate) : '9999';
+    const ts = trades.filter((t) => TN.dayKey(t.date) >= start && TN.dayKey(t.date) <= end);
+    const fromTxt = TN.date(start, { month: 'short', day: 'numeric' });
     if (g.type === 'profit') return { value: +ts.reduce((s, t) => s + TN.realPL(t), 0).toFixed(2), why: `net P&L of ${ts.length} trades since ${fromTxt}${ts.some((t) => t.isEval) ? ', not counting evals' : ''}` };
     if (g.type === 'winRate') {
         if (!ts.length) return null;
